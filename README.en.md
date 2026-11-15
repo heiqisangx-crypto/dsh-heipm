@@ -147,7 +147,7 @@ Override by id in the profile `cordis.patch.yml`, for example:
 
 ### When changes take effect
 
-After enabling, disabling or updating any sub-plugin, **restart DSH**. Procedures, the quest list and Chinese thinking inject content into the system prompt (the quest list also registers the `quest-list` skill; procedures registers four `/proc-*` commands), and those changes only take effect in a **new session** — an existing session's system prompt is not hot-reloaded. Chinese thinking injects only prompt text (dual channel: section + required context), so it also needs a restart and a new session. UI beautify injects no prompt; it only styles session tables through client-side CSS and folds process rows into the icon strip.
+After enabling, disabling or updating any sub-plugin, **restart DSH** (quit fully, tray included, then start again). A profile-only hot reload does **not** re-register system-prompt contributions; the injection silently disappears until the whole process restarts. Procedures, the quest list and Chinese thinking inject content into the system prompt (the quest list also registers the `quest-list` skill; procedures registers four `/proc-*` commands), and those changes only take effect in a **new session** — an existing session's system prompt is not hot-reloaded. Chinese thinking injects only prompt text (dual channel: section + required context), so it also needs a restart and a new session. UI beautify injects no prompt; it only styles session tables through client-side CSS and folds process rows into the icon strip.
 
 ## Style settings
 
