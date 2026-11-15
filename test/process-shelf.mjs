@@ -112,6 +112,14 @@ const domRow = injection => ({
 equal('describeFlowRow flags a row carrying data-context-source', t.describeFlowRow(domRow(true)).isContextInjection, true)
 equal('describeFlowRow leaves a plain row alone', t.describeFlowRow(domRow(false)).isContextInjection, false)
 equal('an injection row is then folded into the shelf', t.classifyFlowRow(t.describeFlowRow(domRow(true))), 'process')
+/* 抽屉靠 detailBodyOf 取正文；注入行的正文是 data-context-injection-body。 */
+const injectionBody = { marker: 'injection-body' }
+const injectionRow = {
+  querySelector: selector => (String(selector).includes('data-context-injection-body') ? injectionBody : null),
+}
+equal('the drawer reads the context-injection body', t.detailBodyOf(injectionRow), injectionBody)
+const plainRow = { querySelector: () => null }
+equal('a row without a body falls back to itself', t.detailBodyOf(plainRow), plainRow)
 
 equal('consecutive process rows form one group', t.planProcessGroups(['process', 'process']), [[0, 1]])
 equal('a prose row splits the group', t.planProcessGroups(['process', 'prose', 'process']), [[0], [2]])

@@ -2817,6 +2817,7 @@ window.__ModuleLoader__.load({
         uiFeatureDisabled,
         get classifyFlowRow() { return ProcessShelf && ProcessShelf.classifyFlowRow },
         get describeFlowRow() { return ProcessShelf && ProcessShelf.describeFlowRow },
+        get detailBodyOf() { return ProcessShelf && ProcessShelf.detailBodyOf },
         get planProcessGroups() { return ProcessShelf && ProcessShelf.planProcessGroups },
         get pickFollowIndex() { return ProcessShelf && ProcessShelf.pickFollowIndex },
         createProcessShelf,

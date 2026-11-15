@@ -208,6 +208,8 @@ window.__ModuleLoader__.load({
 
   function detailBodyOf(row) {
     return row.querySelector(HOST_CONTRACT.rowBody)
+      /* 上下文注入的正文是宿主新属性，不挂在通用 rowBody 上。 */
+      || row.querySelector('[data-context-injection-body]')
       || row.querySelector('[data-sample="bash"]')
       || row.querySelector('.ioCard')
       || row
@@ -1039,7 +1041,7 @@ window.__ModuleLoader__.load({
     }
   }
 
-      return { createProcessShelf, classifyFlowRow, describeFlowRow, planProcessGroups, pickFollowIndex, PROCESS_SHELF_CSS }
+      return { createProcessShelf, classifyFlowRow, describeFlowRow, detailBodyOf, planProcessGroups, pickFollowIndex, PROCESS_SHELF_CSS }
     }
 
     return { createProcessShelfModule }
