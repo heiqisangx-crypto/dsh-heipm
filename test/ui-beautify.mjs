@@ -30,6 +30,18 @@ for (const rule of ['[class*="_tableScroll"]', '[class*="_tableFill"]', 'hm-tabl
    这几条已由下面的点击 / 折叠 / 短表 / 启动断言从行为上覆盖，不再查源码。 */
 assert.ok(JSON.parse(UI_BEAUTIFY_CSS).includes('[class*="_tableScroll"] > table'), 'the inlined stylesheet ships the table rules')
 
+/* 上下文注入行（DSH 新增的 runtime-context / step-tail 等）也要跟着 heipm 配色走。 */
+const INJECTION_SRC = /const CONTEXT_INJECTION_CSS = \[([\s\S]*?)\]\.join/.exec(ENTRY_SOURCE)
+assert.ok(INJECTION_SRC, 'context-injection styling ships as its own constant')
+const INJECTION = INJECTION_SRC[1]
+for (const selector of ['data-context-injection-body', 'data-context-source', 'data-context-summary']) {
+  assert.ok(INJECTION.includes(selector), `context-injection styling must target ${selector}`)
+}
+assert.ok(INJECTION.includes('var(--hm-card'), 'context-injection cards follow the heipm card colour')
+assert.ok(INJECTION.includes('var(--hm-radius'), 'context-injection cards follow the shared radius')
+assert.ok(ENTRY_SOURCE.includes("uiBeautifyScopeCss(UI_BEAUTIFY_CSS + '\\n' + CONTEXT_INJECTION_CSS)"),
+  'the rules must actually be concatenated into the installed stylesheet, not just declared')
+
 function makeTree() {
   const descendants = node => node.children.flatMap(child => [child, ...descendants(child)])
   const hasMark = child => Object.prototype.hasOwnProperty.call(child.attributes, 'data-hm-table-toggle')
