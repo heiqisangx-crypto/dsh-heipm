@@ -78,6 +78,8 @@ window.__ModuleLoader__.load({
     /* turn-process 是宿主自己的「已折叠 N 行」摘要按钮，不是一步：藏掉，但不给图标。 */
     if (kind === 'turn-process') return 'skip'
     if (kind === 'tool-call') return 'process'
+    /* 上下文注入是「系统塞进来的上下文」，和工具调用一样属于过程，不该占正文。 */
+    if (row && row.isContextInjection) return 'process'
     if (kind === 'assistant-step') {
       if (row.part === 'reasoning') return 'process'
       if (row.part === 'response') return 'prose'
@@ -122,6 +124,8 @@ window.__ModuleLoader__.load({
       hasThinking: !!row.querySelector(HOST_CONTRACT.rowThinking),
       hasTool: !!row.querySelector(HOST_CONTRACT.rowTool),
       hasProse: flowHasProse(row),
+      /* 上下文注入行（runtime-context / step-tail 等）：宿主新增，也要进过程组。 */
+      isContextInjection: !!row.querySelector('[data-context-source], [data-context-injection-body]'),
     }
   }
 
@@ -1035,7 +1039,7 @@ window.__ModuleLoader__.load({
     }
   }
 
-      return { createProcessShelf, classifyFlowRow, planProcessGroups, pickFollowIndex, PROCESS_SHELF_CSS }
+      return { createProcessShelf, classifyFlowRow, describeFlowRow, planProcessGroups, pickFollowIndex, PROCESS_SHELF_CSS }
     }
 
     return { createProcessShelfModule }

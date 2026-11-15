@@ -85,7 +85,7 @@ function truthy(name, value) {
   }
 }
 
-const row = (kind, part, extra) => ({ kind, part: part || '', hasThinking: false, hasTool: false, hasProse: false, ...extra })
+const row = (kind, part, extra) => ({ kind, part: part || '', hasThinking: false, hasTool: false, hasProse: false, isContextInjection: false, ...extra })
 
 equal('tool-call is process', t.classifyFlowRow(row('tool-call')), 'process')
 equal('turn-process summary is hidden but gets no icon', t.classifyFlowRow(row('turn-process')), 'skip')
@@ -99,6 +99,19 @@ equal('user row is prose', t.classifyFlowRow(row('user')), 'prose')
 equal('notice row is prose', t.classifyFlowRow(row('turn-error')), 'prose')
 equal('unknown kind is prose', t.classifyFlowRow(row('whatever')), 'prose')
 equal('missing row is prose', t.classifyFlowRow(null), 'prose')
+/* 上下文注入（DSH 新行）:系统塞进来的上下文也算过程，不占正文。 */
+equal('context injection is process', t.classifyFlowRow(row('routed', '', { isContextInjection: true })), 'process')
+equal('context injection wins over prose content', t.classifyFlowRow(row('routed', '', { isContextInjection: true, hasProse: true })), 'process')
+equal('a plain routed row without injection stays prose', t.classifyFlowRow(row('routed', '', { isContextInjection: false })), 'prose')
+/* 标记来自真实属性，不是调用方随便传的布尔值。 */
+const domRow = injection => ({
+  getAttribute: () => 'routed',
+  querySelector: selector => (String(selector).includes('data-context-source') && injection ? {} : null),
+  querySelectorAll: () => [],
+})
+equal('describeFlowRow flags a row carrying data-context-source', t.describeFlowRow(domRow(true)).isContextInjection, true)
+equal('describeFlowRow leaves a plain row alone', t.describeFlowRow(domRow(false)).isContextInjection, false)
+equal('an injection row is then folded into the shelf', t.classifyFlowRow(t.describeFlowRow(domRow(true))), 'process')
 
 equal('consecutive process rows form one group', t.planProcessGroups(['process', 'process']), [[0, 1]])
 equal('a prose row splits the group', t.planProcessGroups(['process', 'prose', 'process']), [[0], [2]])

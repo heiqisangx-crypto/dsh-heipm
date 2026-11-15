@@ -2816,6 +2816,7 @@ window.__ModuleLoader__.load({
         HOST_CONTRACT,
         uiFeatureDisabled,
         get classifyFlowRow() { return ProcessShelf && ProcessShelf.classifyFlowRow },
+        get describeFlowRow() { return ProcessShelf && ProcessShelf.describeFlowRow },
         get planProcessGroups() { return ProcessShelf && ProcessShelf.planProcessGroups },
         get pickFollowIndex() { return ProcessShelf && ProcessShelf.pickFollowIndex },
         createProcessShelf,
