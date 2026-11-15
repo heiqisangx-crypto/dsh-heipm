@@ -33,14 +33,16 @@ DSH 的能力大多活在会话里，会话一关就散了。这个插件把它�
 | **按模块刷新** | 点项目或分区时只重读对应模块；面板在前台时每 3 秒比对一次指纹（任务清单比对数据库修订号），约束 / 技能 / 经验流程 / 任务清单有外部改动就自动更新（正在编辑的文件只提示重载，不覆盖）。 | 否 |
 | **工作区右键菜单** | 在 DSH 自带侧边栏的工作区行上右键，弹出「重命名 / 删除工作区 / 打开项目根目录」，样式跟随[样式设置](#样式设置)。 | 否 |
 | **样式设置** | 设置弹窗左侧新增 **heipm 样式**：强调色 / 面板底 / 卡片底 / 正文 / 次要文字 / 边框 / 圆角，改完即时生效，作用于主面板与全部子插件。 | 是（主插件常驻） |
-| **Markdown 表格样式** | 给会话里的宽表加圆角、描边、斑马纹与「展开/收起」，配色跟随样式设置。 | 是（默认关） |
-| **过程收纳** | 把两段正文之间的思考 / 工具调用行收进一条只有图标的框；点图标从右侧滑出抽屉看那一步的详情（思考正文 / 命令与结果），标题旁显示该步耗时。**纯视觉整理，实测不省性能**。 | 是（跟 Markdown 子插件） |
+| **界面美化** | 给会话里的宽表加圆角、描边、斑马纹与「展开/收起」；并把两段正文之间的思考 / 工具调用行收进只有图标的框，点图标从右侧滑出抽屉看那一步的详情（思考正文 / 命令与结果）与耗时。配色跟随样式设置。**纯视觉整理，实测不省性能**。 | 是（默认关） |
+| **中文思考** | 往系统提示词末尾补一条「用简体中文思考」的要求，思考过程变中文，回复语言跟随用户。section 之外还挂了一条 required 运行时上下文，所以连极简模式（固定提示词）也压不掉它。 | 是（默认关） |
 
-> 标「是」的是三个独立子插件（经验流程、任务清单、Markdown；过程收纳随 Markdown 子插件走）与主插件常驻的样式设置页。子插件可在 profile 里单独关闭；它们注入提示词/样式的生效时机见[配置](#配置)。
+> 标「是」的是四个独立子插件（经验流程、任务清单、界面美化、中文思考；过程收纳随界面美化走）与主插件常驻的样式设置页。子插件可在 profile 里单独关闭；它们注入提示词/样式的生效时机见[配置](#配置)。
 
 ## 经验流程的来源与参考
 
 **经验流程并非本插件原创**：提示词、知识卡格式（`INDEX.template.md` / `card-template.md` / `CLASSIFY.md`）以及「开工前按任务词定向查卡」这条约定，来自 [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures)。本仓库做的是把它搬进面板、收编到 `.dsh/dsh-heipm/procedures/`，再按本插件的数据契约重新接线。
+
+**中文思考同样不是本插件原创**：提示词文本来自 [dsh-thinking-language](https://github.com/liangzz1998/dsh-thinking-language)（MIT，Copyright (c) liangzz1998）。本仓库只把它收编成默认关闭的 `thinking/` 子插件，去掉可配项，只保留原文那一句要求。
 
 工程纪律与判断标准参考了：
 
@@ -61,7 +63,8 @@ client.workspace.js      工作区右键菜单分块（必须留在包根）
 client.process.js        过程收纳（图标条 + 抽屉）分块（必须留在包根）
 procedures/              经验流程 Host 子插件：index.js / prompt.md / tools.js
 quest-list/              任务清单 Host 子插件：index.js / prompt.md / SKILL.md
-markdown/                Markdown 子插件：index.js / icon.png
+ui-beautify/             界面美化子插件：index.js / icon.png / locale
+thinking/                中文思考子插件：index.js
 templates/               内置知识卡模板与工具
 docs/HOST_CONTRACT.md    DSH 依赖契约、降级开关与升级 checklist
 test/                    零依赖测试
@@ -158,14 +161,17 @@ node node_modules/dsh-heipm/scripts/finalize-quest.mjs /path/to/project
 
 ## 配置
 
-子插件默认值见 `cordis.patch.yml`。`dsh-heipm-procedures`、`dsh-heipm-quest-list`、`dsh-heipm-markdown` 都是**可选**的，按需开启：
+子插件默认值见 `cordis.patch.yml`。`dsh-heipm-procedures`、`dsh-heipm-quest-list`、`dsh-heipm-ui-beautify`、`dsh-heipm-thinking` 都是**可选**的，按需开启：
 
 | id | 默认 | 说明 |
 | --- | --- | --- |
 | `dsh-heipm` | 开 | 项目管理面板（约束 / 技能 / 任务清单 / 工作区右键菜单 / 样式设置） |
 | `dsh-heipm-procedures` | 关 | 经验流程分区、提示词与工具 |
 | `dsh-heipm-quest-list` | 开 | 任务清单提示词与 `quest-list` 技能 |
-| `dsh-heipm-markdown` | 关 | 会话 Markdown 表格样式与过程收纳 |
+| `dsh-heipm-ui-beautify` | 关 | 会话界面美化：表格样式与过程收纳 |
+| `dsh-heipm-thinking` | 关 | 系统提示词里的中文思考要求（无配置项，开关即生效/失效） |
+
+> **改名迁移**：原子插件 `dsh-heipm-markdown`（目录 `markdown/`）已改名为 `dsh-heipm-ui-beautify`（目录 `ui-beautify/`）。升级后请把 profile 里那条 `- id: dsh-heipm-markdown` 改成 `- id: dsh-heipm-ui-beautify`；不改的话它按默认「关」处理。
 
 在 profile 的 `cordis.patch.yml` 里按 id 覆盖，例如启用经验流程：
 
@@ -176,7 +182,7 @@ node node_modules/dsh-heipm/scripts/finalize-quest.mjs /path/to/project
 
 ### 生效时机
 
-启用、停用或更新任何子插件后，都需要**重启 DSH**。其中经验流程与任务清单会向系统提示词注入内容（任务清单还带 `quest-list` 技能，经验流程带四个 `/proc-*` 命令），这类改动还要**新开一个会话**才会生效——已有会话的系统提示词不会热更新。Markdown 美化不注入提示词，只通过客户端样式给会话表格加外观，并把过程行收成图标条。
+启用、停用或更新任何子插件后，都需要**重启 DSH**。其中经验流程、任务清单与中文思考会向系统提示词注入内容（任务清单还带 `quest-list` 技能，经验流程带四个 `/proc-*` 命令），这类改动还要**新开一个会话**才会生效——已有会话的系统提示词不会热更新。中文思考只注入提示词、不碰界面（双通道：section + required context），同样要重启后新开会话才生效。界面美化不注入提示词，只通过客户端样式给会话表格加外观，并把过程行收成图标条。
 
 ## 样式设置
 
@@ -214,7 +220,7 @@ node node_modules/dsh-heipm/scripts/finalize-quest.mjs /path/to/project
 npm test
 ```
 
-测试覆盖 Host 侧（收集 / 保存 / 删除 / 任务清单 / 按模块刷新与文件指纹 / 主题文件）、客户端渲染、Markdown 表格样式、过程收纳、样式设置、工作区右键菜单，以及 UI 契约与降级开关；当前 **13 套、324 条断言**。
+测试覆盖 Host 侧（收集 / 保存 / 删除 / 任务清单 / 按模块刷新与文件指纹 / 主题文件）、客户端渲染、界面美化（表格样式与过程收纳）、样式设置、工作区右键菜单，以及 UI 契约与降级开关；当前 **13 套、324 条断言**。
 
 ## 兼容性
 

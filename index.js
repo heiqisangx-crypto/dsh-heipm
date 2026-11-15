@@ -116,8 +116,8 @@ export const __test = {
   refreshScope,
   stampScope,
   listProcedureInventory,
-  markdownState,
-  patchDisablesMarkdown,
+  uiBeautifyState,
+  patchDisablesUiBeautify,
   readQuestList,
   setQuestState,
   createQuestNode,
@@ -195,8 +195,8 @@ async function handle(ctx, req, res) {
       send(res, 200, { ok: true, theme: await writeTheme(payload.theme) })
       return
     }
-    if (payload.action === 'markdown') {
-      send(res, 200, { ok: true, ...(await markdownState(ctx)) })
+    if (payload.action === 'ui-beautify') {
+      send(res, 200, { ok: true, ...(await uiBeautifyState(ctx)) })
       return
     }
     if (payload.action === 'quest') {
@@ -267,22 +267,22 @@ async function writeTheme(input, file = THEME_FILE) {
 }
 
 /**
- * 会话 Markdown 美化的开关状态：子插件在跑（服务在）+ 磁盘上的 profile 补丁没把它关掉。
+ * 会话界面美化的开关状态：子插件在跑（服务在）+ 磁盘上的 profile 补丁没把它关掉。
  * 浏览器端拿它决定是否保留样式，所以两处任一为「关」就按关处理。
  */
-async function markdownState(ctx) {
+async function uiBeautifyState(ctx) {
   let live = false
   try {
-    live = Boolean(ctx.get('heipmMarkdown'))
+    live = Boolean(ctx.get('heipmUiBeautify'))
   } catch {
     live = false
   }
-  const disabledByPatch = await markdownDisabledByPatch()
+  const disabledByPatch = await uiBeautifyDisabledByPatch()
   return { enabled: live && !disabledByPatch, live, disabledByPatch }
 }
 
 /** 只看本进程所在 profile 的补丁：开关写在哪个 profile，就从哪个 profile 读。 */
-async function markdownDisabledByPatch() {
+async function uiBeautifyDisabledByPatch() {
   const profileDir = process.env.DSH_PROFILE_DIR
   const target = profileDir
     ? path.join(profileDir, 'cordis.patch.yml')
@@ -292,26 +292,32 @@ async function markdownDisabledByPatch() {
         return path.join(dshHome, 'profiles', name, 'cordis.patch.yml')
       })()
   try {
-    return patchDisablesMarkdown(await readFile(target, 'utf8'))
+    return patchDisablesUiBeautify(await readFile(target, 'utf8'))
   } catch {
     return false
   }
 }
 
-/** 只认本条目自己的 disabled 行，别被别的插件带偏。 */
-function patchDisablesMarkdown(text) {
-  const lines = text.split(/\r?\n/)
-  let inEntry = false
-  for (const line of lines) {
+/** 只认本条目自己的 disabled 行，别被别的插件带偏；旧 id 兼容改名前的 profile。 */
+const UI_BEAUTIFY_IDS = ['dsh-heipm-ui-beautify', 'dsh-heipm/ui-beautify']
+const UI_BEAUTIFY_LEGACY_IDS = ['dsh-heipm-markdown', 'dsh-heipm/markdown']
+
+function patchDisablesUiBeautify(text) {
+  const seen = new Map()
+  let current = null
+  for (const line of text.split(/\r?\n/)) {
     const head = /^-\s+id:\s*(.+?)\s*$/.exec(line)
     if (head) {
-      inEntry = head[1].replace(/^['"]|['"]$/g, '') === 'dsh-heipm-markdown' ||
-        head[1].replace(/^['"]|['"]$/g, '') === 'dsh-heipm/markdown'
+      const id = head[1].replace(/^['"]|['"]$/g, '')
+      current = UI_BEAUTIFY_IDS.includes(id) || UI_BEAUTIFY_LEGACY_IDS.includes(id) ? id : null
       continue
     }
-    if (!inEntry) continue
-    if (/^\s+disabled:\s*true\s*$/.test(line)) return true
-    if (/^\s+disabled:\s*false\s*$/.test(line)) return false
+    if (!current) continue
+    if (/^\s+disabled:\s*true\s*$/.test(line)) { seen.set(current, true); current = null }
+    else if (/^\s+disabled:\s*false\s*$/.test(line)) { seen.set(current, false); current = null }
+  }
+  for (const id of [...UI_BEAUTIFY_IDS, ...UI_BEAUTIFY_LEGACY_IDS]) {
+    if (seen.has(id)) return seen.get(id)
   }
   return false
 }

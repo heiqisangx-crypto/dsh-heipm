@@ -1096,11 +1096,11 @@ window.__ModuleLoader__.load({
     let questReady = null
     let questHost = null
 
-    /* ----- session markdown styling: tables get a richer look plus an expand toggle ----- */
+    /* ----- session ui beautify: tables get a richer look plus an expand toggle ----- */
 
-    const MARKDOWN_CSS = "/* dsh-heipm-markdown · 会话 Markdown 表格美化（默认关闭）\n * DOM 契约（实测于 dsh-web-frontend 0.2.1-rc.3，与 dsh-streamfold 同一套思路：认结构属性，不认哈希类名）：\n *   表格外壳 div 同时带哈希类 _tableScroll_* / _tableFill_*，只有 4 列及以上才追加字面量 md-table-wide；\n *   3 列以内走 _tableFill_*（width:100%），两者都要覆盖，所以一律用 [class*=\"_tableScroll\"] + [class*=\"_tableFill\"]。\n * 视觉：圆角描边 + 高对比表头 + 强调线 + 斑马纹；表上方一行按钮控制「收起 = 整表隐藏 / 展开 = 整表显示」，\n * 默认展开，按钮对任何行数的表都可用。\n * 色值写死，不依赖可能缺失的宿主令牌。\n */\n.cv-table,\n.pm-table,\n[class*=\"_tableScroll\"],\n[class*=\"_tableFill\"] {\n  --hm-table-head: var(--hm-card, #262a31);\n  --hm-table-zebra: color-mix(in srgb, var(--hm-line, #94a3b8) 8%, transparent);\n  --hm-table-line: color-mix(in srgb, var(--hm-line, #94a3b8) 22%, transparent);\n  --hm-table-line-strong: color-mix(in srgb, var(--hm-line, #94a3b8) 38%, transparent);\n  --hm-table-row: var(--hm-ink, #eceef2);\n  --hm-table-row-dim: var(--hm-dim, #a8adb8);\n  --hm-table-hover: var(--hm-accent, #ff9f43);\n  position: relative;\n}\n\n.cv-table > table,\n.pm-table > table,\n[class*=\"_tableScroll\"] > table,\n[class*=\"_tableFill\"] > table {\n  background: transparent;\n  border: 1px solid var(--hm-table-line);\n  border-radius: var(--hm-radius, 10px);\n  border-collapse: separate;\n  border-spacing: 0;\n  overflow: hidden;\n}\n\n.cv-table > table tbody tr,\n.pm-table > table tbody tr,\n[class*=\"_tableScroll\"] > table tbody tr,\n[class*=\"_tableFill\"] > table tbody tr {\n  background-color: transparent;\n}\n\n.cv-table > table thead th,\n.pm-table > table thead th,\n[class*=\"_tableScroll\"] > table thead th,\n[class*=\"_tableFill\"] > table thead th {\n  background: var(--hm-table-head);\n  border-bottom: 1px solid var(--hm-table-line-strong);\n  color: var(--hm-table-row);\n  font-weight: 600;\n  padding: 10px 14px;\n  position: relative;\n}\n\n.cv-table > table thead th::after,\n.pm-table > table thead th::after,\n[class*=\"_tableScroll\"] > table thead th::after,\n[class*=\"_tableFill\"] > table thead th::after {\n  background: linear-gradient(90deg, var(--hm-table-hover), transparent 85%);\n  bottom: -1px;\n  content: \"\";\n  height: 2px;\n  left: 0;\n  opacity: .55;\n  position: absolute;\n  right: 0;\n}\n\n.cv-table > table tbody td,\n.pm-table > table tbody td,\n[class*=\"_tableScroll\"] > table tbody td,\n[class*=\"_tableFill\"] > table tbody td {\n  background: transparent;\n  border-bottom: 1px solid var(--hm-table-line);\n  color: var(--hm-table-row);\n  font-size: .95em;\n  line-height: 1.6;\n  padding: 9px 14px;\n  transition: background-color .15s ease;\n}\n\n.cv-table > table tbody tr:nth-child(even),\n.pm-table > table tbody tr:nth-child(even),\n[class*=\"_tableScroll\"] > table tbody tr:nth-child(even),\n[class*=\"_tableFill\"] > table tbody tr:nth-child(even) {\n  background-color: var(--hm-table-zebra);\n}\n\n.cv-table > table tbody tr:hover,\n.pm-table > table tbody tr:hover,\n[class*=\"_tableScroll\"] > table tbody tr:hover,\n[class*=\"_tableFill\"] > table tbody tr:hover {\n  background-color: color-mix(in srgb, var(--hm-accent, #ff9f43) 14%, transparent);\n}\n\n.cv-table > table tbody tr:last-child td,\n.pm-table > table tbody tr:last-child td,\n[class*=\"_tableScroll\"] > table tbody tr:last-child td,\n[class*=\"_tableFill\"] > table tbody tr:last-child td {\n  border-bottom: 0;\n}\n\n.cv-table > table th:first-child,\n.pm-table > table th:first-child,\n.cv-table > table td:first-child,\n.pm-table > table td:first-child,\n[class*=\"_tableScroll\"] > table th:first-child,\n[class*=\"_tableScroll\"] > table td:first-child,\n[class*=\"_tableFill\"] > table th:first-child,\n[class*=\"_tableFill\"] > table td:first-child {\n  padding-left: 14px;\n}\n\n.cv-table > table th:last-child,\n.pm-table > table th:last-child,\n.cv-table > table td:last-child,\n.pm-table > table td:last-child,\n[class*=\"_tableScroll\"] > table th:last-child,\n[class*=\"_tableScroll\"] > table td:last-child,\n[class*=\"_tableFill\"] > table th:last-child,\n[class*=\"_tableFill\"] > table td:last-child {\n  padding-right: 14px;\n}\n\n/* 收起 = 整张表都不显示（不是压扁成一条渐变虚线）；展开 = 完整显示。 */\n.cv-table-collapsed > table,\n.hm-table-collapsed > table {\n  display: none;\n}\n\n.hm-table-toggle {\n  align-items: center;\n  appearance: none;\n  box-sizing: border-box;\n  background: var(--hm-card, #262a31);\n  border: 1px solid rgba(148, 163, 184, .38);\n  border-radius: 999px;\n  color: var(--hm-dim, #a8adb8);\n  cursor: pointer;\n  display: inline-flex;\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 400;\n  gap: 6px;\n  justify-content: flex-start;\n  line-height: 1;\n  margin: 0 0 8px;\n  padding: 6px 12px;\n  user-select: none;\n  width: 100%;\n}\n\n.hm-table-toggle:hover {\n  border-color: var(--hm-accent, #ff9f43);\n  color: var(--hm-ink, #eceef2);\n}\n\n.hm-table-toggle::before {\n  color: var(--hm-accent, #ff9f43);\n  content: \"▾\";\n  display: inline-block;\n  transition: transform .2s ease;\n}\n\n.hm-table-toggle[aria-expanded=\"false\"]::before {\n  transform: rotate(-90deg);\n}\n\n.hm-table-toggle-label::after {\n  content: \"收起表格\";\n}\n\n.hm-table-toggle[aria-expanded=\"false\"] .hm-table-toggle-label::after {\n  content: \"展开表格\";\n}\n"
+    const UI_BEAUTIFY_CSS = "/* dsh-heipm-ui-beautify · 会话界面美化（默认关闭）\n * DOM 契约（实测于 dsh-web-frontend 0.2.1-rc.3，与 dsh-streamfold 同一套思路：认结构属性，不认哈希类名）：\n *   表格外壳 div 同时带哈希类 _tableScroll_* / _tableFill_*，只有 4 列及以上才追加字面量 md-table-wide；\n *   3 列以内走 _tableFill_*（width:100%），两者都要覆盖，所以一律用 [class*=\"_tableScroll\"] + [class*=\"_tableFill\"]。\n * 视觉：圆角描边 + 高对比表头 + 强调线 + 斑马纹；表上方一行按钮控制「收起 = 整表隐藏 / 展开 = 整表显示」，\n * 默认展开，按钮对任何行数的表都可用。\n * 色值写死，不依赖可能缺失的宿主令牌。\n */\n.cv-table,\n.pm-table,\n[class*=\"_tableScroll\"],\n[class*=\"_tableFill\"] {\n  --hm-table-head: var(--hm-card, #262a31);\n  --hm-table-zebra: color-mix(in srgb, var(--hm-line, #94a3b8) 8%, transparent);\n  --hm-table-line: color-mix(in srgb, var(--hm-line, #94a3b8) 22%, transparent);\n  --hm-table-line-strong: color-mix(in srgb, var(--hm-line, #94a3b8) 38%, transparent);\n  --hm-table-row: var(--hm-ink, #eceef2);\n  --hm-table-row-dim: var(--hm-dim, #a8adb8);\n  --hm-table-hover: var(--hm-accent, #ff9f43);\n  position: relative;\n}\n\n.cv-table > table,\n.pm-table > table,\n[class*=\"_tableScroll\"] > table,\n[class*=\"_tableFill\"] > table {\n  background: transparent;\n  border: 1px solid var(--hm-table-line);\n  border-radius: var(--hm-radius, 10px);\n  border-collapse: separate;\n  border-spacing: 0;\n  overflow: hidden;\n}\n\n.cv-table > table tbody tr,\n.pm-table > table tbody tr,\n[class*=\"_tableScroll\"] > table tbody tr,\n[class*=\"_tableFill\"] > table tbody tr {\n  background-color: transparent;\n}\n\n.cv-table > table thead th,\n.pm-table > table thead th,\n[class*=\"_tableScroll\"] > table thead th,\n[class*=\"_tableFill\"] > table thead th {\n  background: var(--hm-table-head);\n  border-bottom: 1px solid var(--hm-table-line-strong);\n  color: var(--hm-table-row);\n  font-weight: 600;\n  padding: 10px 14px;\n  position: relative;\n}\n\n.cv-table > table thead th::after,\n.pm-table > table thead th::after,\n[class*=\"_tableScroll\"] > table thead th::after,\n[class*=\"_tableFill\"] > table thead th::after {\n  background: linear-gradient(90deg, var(--hm-table-hover), transparent 85%);\n  bottom: -1px;\n  content: \"\";\n  height: 2px;\n  left: 0;\n  opacity: .55;\n  position: absolute;\n  right: 0;\n}\n\n.cv-table > table tbody td,\n.pm-table > table tbody td,\n[class*=\"_tableScroll\"] > table tbody td,\n[class*=\"_tableFill\"] > table tbody td {\n  background: transparent;\n  border-bottom: 1px solid var(--hm-table-line);\n  color: var(--hm-table-row);\n  font-size: .95em;\n  line-height: 1.6;\n  padding: 9px 14px;\n  transition: background-color .15s ease;\n}\n\n.cv-table > table tbody tr:nth-child(even),\n.pm-table > table tbody tr:nth-child(even),\n[class*=\"_tableScroll\"] > table tbody tr:nth-child(even),\n[class*=\"_tableFill\"] > table tbody tr:nth-child(even) {\n  background-color: var(--hm-table-zebra);\n}\n\n.cv-table > table tbody tr:hover,\n.pm-table > table tbody tr:hover,\n[class*=\"_tableScroll\"] > table tbody tr:hover,\n[class*=\"_tableFill\"] > table tbody tr:hover {\n  background-color: color-mix(in srgb, var(--hm-accent, #ff9f43) 14%, transparent);\n}\n\n.cv-table > table tbody tr:last-child td,\n.pm-table > table tbody tr:last-child td,\n[class*=\"_tableScroll\"] > table tbody tr:last-child td,\n[class*=\"_tableFill\"] > table tbody tr:last-child td {\n  border-bottom: 0;\n}\n\n.cv-table > table th:first-child,\n.pm-table > table th:first-child,\n.cv-table > table td:first-child,\n.pm-table > table td:first-child,\n[class*=\"_tableScroll\"] > table th:first-child,\n[class*=\"_tableScroll\"] > table td:first-child,\n[class*=\"_tableFill\"] > table th:first-child,\n[class*=\"_tableFill\"] > table td:first-child {\n  padding-left: 14px;\n}\n\n.cv-table > table th:last-child,\n.pm-table > table th:last-child,\n.cv-table > table td:last-child,\n.pm-table > table td:last-child,\n[class*=\"_tableScroll\"] > table th:last-child,\n[class*=\"_tableScroll\"] > table td:last-child,\n[class*=\"_tableFill\"] > table th:last-child,\n[class*=\"_tableFill\"] > table td:last-child {\n  padding-right: 14px;\n}\n\n/* 收起 = 整张表都不显示（不是压扁成一条渐变虚线）；展开 = 完整显示。 */\n.cv-table-collapsed > table,\n.hm-table-collapsed > table {\n  display: none;\n}\n\n.hm-table-toggle {\n  align-items: center;\n  appearance: none;\n  box-sizing: border-box;\n  background: var(--hm-card, #262a31);\n  border: 1px solid rgba(148, 163, 184, .38);\n  border-radius: 999px;\n  color: var(--hm-dim, #a8adb8);\n  cursor: pointer;\n  display: inline-flex;\n  font-family: inherit;\n  font-size: 12px;\n  font-weight: 400;\n  gap: 6px;\n  justify-content: flex-start;\n  line-height: 1;\n  margin: 0 0 8px;\n  padding: 6px 12px;\n  user-select: none;\n  width: 100%;\n}\n\n.hm-table-toggle:hover {\n  border-color: var(--hm-accent, #ff9f43);\n  color: var(--hm-ink, #eceef2);\n}\n\n.hm-table-toggle::before {\n  color: var(--hm-accent, #ff9f43);\n  content: \"▾\";\n  display: inline-block;\n  transition: transform .2s ease;\n}\n\n.hm-table-toggle[aria-expanded=\"false\"]::before {\n  transform: rotate(-90deg);\n}\n\n.hm-table-toggle-label::after {\n  content: \"收起表格\";\n}\n\n.hm-table-toggle[aria-expanded=\"false\"] .hm-table-toggle-label::after {\n  content: \"展开表格\";\n}\n"
 
-    function markdownScopeCss(css) {
+    function uiBeautifyScopeCss(css) {
       return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/"/g, "'").trim()
     }
 
@@ -1109,7 +1109,7 @@ window.__ModuleLoader__.load({
     const MARKDOWN_COLLAPSED_CLASS = 'cv-table-collapsed'
     const COLLAPSED_SELECTORS = '[class*="cv-table"], .hm-table-collapsed'
 
-    function markdownTableToggle(doc) {
+    function uiBeautifyTableToggle(doc) {
       const toggle = doc.createElement('button')
       toggle.type = 'button'
       toggle.className = 'hm-table-toggle'
@@ -1124,7 +1124,7 @@ window.__ModuleLoader__.load({
 
     /* 只认真正的「表格外壳」：宿主哈希外壳、我们自己盖的章，或知识卡预览里的 .pm-table。
      * 普通正文容器（如 .pm-md）也含表格，但它是内容容器，不能当外壳，否则按钮会被挂到整段正文头上。 */
-    function isMarkdownTableHost(node) {
+    function isUiBeautifyTableHost(node) {
       if (!node || !node.getAttribute) return false
       if (node.getAttribute(MARKDOWN_HOST_MARK) !== null) return true
       for (const name of String(node.className || '').split(/\s+/)) {
@@ -1137,37 +1137,37 @@ window.__ModuleLoader__.load({
 
     /* 外壳里只能有这一张表；塞了别的内容就说明它是容器，不是外壳。 */
     function isSingleTableShell(wrapper) {
-      if (!isMarkdownTableHost(wrapper)) return false
+      if (!isUiBeautifyTableHost(wrapper)) return false
       const tables = wrapper.querySelectorAll ? wrapper.querySelectorAll('table') : []
       return tables.length === 1
     }
 
     /* 收起即整表隐藏、展开即整表显示：只翻一个类，显隐全交给样式表。 */
-    function markdownTableState(toggle, wrapper) {
+    function uiBeautifyTableState(toggle, wrapper) {
       const expanded = toggle.getAttribute('aria-expanded') === 'true'
       if (wrapper.classList) wrapper.classList.toggle(MARKDOWN_COLLAPSED_CLASS, !expanded)
     }
 
     /* 同一段正文里可能有好几张表，所以按钮按「紧贴自己的表格」去重，不能按父容器去重。 */
-    function ownMarkdownToggle(wrapper) {
+    function ownUiBeautifyToggle(wrapper) {
       const previous = wrapper.previousElementSibling
       if (previous && previous.getAttribute && previous.getAttribute(MARKDOWN_TOGGLE_MARK) !== null) return previous
       return null
     }
 
     /* 按钮被 React 重渲染挤走后，重新挂回表格前面，保证始终紧贴自己的表格。 */
-    function decorateMarkdownTable(wrapper) {
+    function decorateUiBeautifyTable(wrapper) {
       if (!wrapper || typeof wrapper.querySelector !== 'function') return 0
       if (!isSingleTableShell(wrapper)) return 0
       const parent = wrapper.parentNode
       if (!parent || typeof parent.insertBefore !== 'function') return 0
       if (wrapper.classList && typeof wrapper.classList.add === 'function') wrapper.classList.add(MARKDOWN_HOST_MARK)
-      const existing = ownMarkdownToggle(wrapper)
+      const existing = ownUiBeautifyToggle(wrapper)
       if (existing) {
-        markdownTableState(existing, wrapper)
+        uiBeautifyTableState(existing, wrapper)
         return 0
       }
-      const toggle = markdownTableToggle(wrapper.ownerDocument)
+      const toggle = uiBeautifyTableToggle(wrapper.ownerDocument)
       toggle.addEventListener('click', event => {
         if (event && typeof event.preventDefault === 'function') event.preventDefault()
         if (!wrapper || wrapper.isConnected === false || !isSingleTableShell(wrapper)) {
@@ -1176,15 +1176,15 @@ window.__ModuleLoader__.load({
         }
         const next = toggle.getAttribute('aria-expanded') !== 'true'
         toggle.setAttribute('aria-expanded', next ? 'true' : 'false')
-        markdownTableState(toggle, wrapper)
+        uiBeautifyTableState(toggle, wrapper)
       })
       parent.insertBefore(toggle, wrapper)
-      markdownTableState(toggle, wrapper)
+      uiBeautifyTableState(toggle, wrapper)
       return 1
     }
 
     /* React 重渲染会把表格搬走、留下孤零零的按钮：凡是后面紧邻的已经不是表格外壳，就摘掉。 */
-    function cleanStaleMarkdownToggles(scope) {
+    function cleanStaleUiBeautifyToggles(scope) {
       if (!scope || typeof scope.querySelectorAll !== 'function') return 0
       let removed = 0
       for (const stale of scope.querySelectorAll('[' + MARKDOWN_TOGGLE_MARK + ']')) {
@@ -1197,7 +1197,7 @@ window.__ModuleLoader__.load({
       return removed
     }
 
-    function decorateMarkdownTables(root) {
+    function decorateUiBeautifyTables(root) {
       if (!root || typeof root.querySelectorAll !== 'function') return 0
       let count = 0
       const scopes = []
@@ -1208,18 +1208,18 @@ window.__ModuleLoader__.load({
         const scope = parent.parentNode || parent
         if (scope && scopes.indexOf(scope) < 0) scopes.push(scope)
       }
-      for (const scope of scopes) cleanStaleMarkdownToggles(scope)
+      for (const scope of scopes) cleanStaleUiBeautifyToggles(scope)
       for (const table of root.querySelectorAll('table')) {
         const parent = table.parentElement || table.parentNode
         if (!parent) continue
         if (parent.tagName === 'TABLE') continue
-        count += decorateMarkdownTable(parent)
+        count += decorateUiBeautifyTable(parent)
       }
       return count
     }
 
     /* 复原要走「表格 → 外壳」这条路，别只靠属性选择器，免得宿主改了类名就漏清。 */
-    function releaseMarkdownWrapper(wrapper) {
+    function releaseUiBeautifyWrapper(wrapper) {
       if (!wrapper) return
       if (!wrapper.classList || typeof wrapper.classList.remove !== 'function') return
       wrapper.classList.remove(MARKDOWN_COLLAPSED_CLASS)
@@ -1229,36 +1229,36 @@ window.__ModuleLoader__.load({
       wrapper.classList.remove(MARKDOWN_HOST_MARK)
     }
 
-    function stripMarkdownTables(root) {
+    function stripUiBeautifyTables(root) {
       if (!root || typeof root.querySelectorAll !== 'function') return
       for (const toggle of root.querySelectorAll('[' + MARKDOWN_TOGGLE_MARK + ']')) {
         if (typeof toggle.remove === 'function') toggle.remove()
       }
       for (const table of root.querySelectorAll('table')) {
         const parent = table.parentElement || table.parentNode
-        if (parent) releaseMarkdownWrapper(parent)
+        if (parent) releaseUiBeautifyWrapper(parent)
       }
       for (const wrapper of root.querySelectorAll(COLLAPSED_SELECTORS)) {
-        releaseMarkdownWrapper(wrapper)
+        releaseUiBeautifyWrapper(wrapper)
       }
     }
 
-    function installMarkdownStyles(doc, css) {
+    function installUiBeautifyStyles(doc, css) {
       if (!doc || !doc.head || typeof doc.createElement !== 'function' || !css) return () => {}
       let tag = null
-      if (typeof doc.querySelector === 'function') tag = doc.querySelector('style[data-plugin-css="heipm:markdown"]')
+      if (typeof doc.querySelector === 'function') tag = doc.querySelector('style[data-plugin-css="heipm:ui-beautify"]')
       const children = doc.head.children
       if (children) {
         for (let index = 0; index < children.length; index += 1) {
           const node = children[index]
-          if (!tag && node && node.getAttribute && node.getAttribute('data-plugin-css') === 'heipm:markdown') tag = node
+          if (!tag && node && node.getAttribute && node.getAttribute('data-plugin-css') === 'heipm:ui-beautify') tag = node
         }
       }
       if (!tag) {
         tag = doc.createElement('style')
-        tag.setAttribute('data-dsh-heipm-markdown', '')
-        if (tag.dataset) tag.dataset.plugin = 'dsh-heipm/markdown'
-        tag.setAttribute('data-plugin-css', 'heipm:markdown')
+        tag.setAttribute('data-dsh-heipm-ui-beautify', '')
+        if (tag.dataset) tag.dataset.plugin = 'dsh-heipm/ui-beautify'
+        tag.setAttribute('data-plugin-css', 'heipm:ui-beautify')
         doc.head.appendChild(tag)
       }
       tag.textContent = css
@@ -1273,18 +1273,18 @@ window.__ModuleLoader__.load({
 
     /* 流式输出会整段替换正文，所以「样式标签被摘掉」时也要重新挂上，而不是只在启动时挂一次。 */
     /* 子插件开关由宿主侧读「服务在 + 补丁没关掉」得出，浏览器这里定时问一次，关掉就立刻撤样式。 */
-    async function markdownEnabled() {
+    async function uiBeautifyEnabled() {
       try {
-        const body = await api({ action: 'markdown' })
+        const body = await api({ action: 'ui-beautify' })
         return body && body.enabled === true
       } catch {
         return null
       }
     }
 
-    function createMarkdownStyling() {
+    function createUiBeautifyStyling() {
       if (typeof document === 'undefined' || !document.head) return null
-      const css = markdownScopeCss(MARKDOWN_CSS)
+      const css = uiBeautifyScopeCss(UI_BEAUTIFY_CSS)
       const canObserve = typeof MutationObserver === 'function'
       let stopStyles = () => {}
       let headObserver = null
@@ -1292,13 +1292,13 @@ window.__ModuleLoader__.load({
       let tableRoot = null
       const ensureStyles = () => {
         const tag = typeof document.querySelector === 'function'
-          ? document.querySelector('style[data-plugin-css="heipm:markdown"]')
+          ? document.querySelector('style[data-plugin-css="heipm:ui-beautify"]')
           : null
         if (tag && tag.parentNode === document.head) return
         if (headObserver) headObserver.disconnect()
         headObserver = null
         stopStyles()
-        stopStyles = installMarkdownStyles(document, css)
+        stopStyles = installUiBeautifyStyles(document, css)
         if (!canObserve) return
         headObserver = new MutationObserver(ensureStyles)
         headObserver.observe(document.head, { childList: true })
@@ -1311,7 +1311,7 @@ window.__ModuleLoader__.load({
         tableObserver = canObserve ? new MutationObserver(records => {
           for (const record of records) {
             for (const node of record.addedNodes) {
-              if (node.nodeType === 1) decorateMarkdownTables(node)
+              if (node.nodeType === 1) decorateUiBeautifyTables(node)
             }
           }
         }) : null
@@ -1320,12 +1320,12 @@ window.__ModuleLoader__.load({
       }
       ensureStyles()
       ensureTables()
-      decorateMarkdownTables(document)
+      decorateUiBeautifyTables(document)
       let stopShelf = () => {}
       try {
         stopShelf = createProcessShelf()
       } catch (error) {
-        if (typeof console !== 'undefined') console.error('[heipm-markdown] process shelf failed', error)
+        if (typeof console !== 'undefined') console.error('[heipm-ui-beautify] process shelf failed', error)
       }
       return () => {
         if (tableObserver) tableObserver.disconnect()
@@ -1335,12 +1335,12 @@ window.__ModuleLoader__.load({
         tableRoot = null
         stopShelf()
         stopStyles()
-        stripMarkdownTables(document)
+        stripUiBeautifyTables(document)
       }
     }
 
     /* 开关是一问一答：开着就确保装好，关着就撤干净，两种状态来回切都不用刷新页面。 */
-    function startMarkdownStyling() {
+    function startUiBeautifyStyling() {
       if (typeof document === 'undefined' || !document.head) return () => {}
       let dispose = null
       let stopped = false
@@ -1356,14 +1356,14 @@ window.__ModuleLoader__.load({
         }
         if (!dispose) {
           try {
-            dispose = createMarkdownStyling()
+            dispose = createUiBeautifyStyling()
           } catch (error) {
-            if (typeof console !== 'undefined') console.error('[heipm-markdown] styling failed', error)
+            if (typeof console !== 'undefined') console.error('[heipm-ui-beautify] styling failed', error)
           }
         }
       }
       const tick = () => {
-        markdownEnabled().then(settle, () => {})
+        uiBeautifyEnabled().then(settle, () => {})
       }
       tick()
       const timer = setInterval(tick, 2000)
@@ -2752,7 +2752,7 @@ window.__ModuleLoader__.load({
         locale: NS,
         inject: () => ({ t }),
       }, HeipmStyleSection)), 'dsh-heipm: heipm style settings')
-      ctx.effect(startMarkdownStyling, 'dsh-heipm: session markdown styling')
+      ctx.effect(startUiBeautifyStyling, 'dsh-heipm: session ui beautify')
       ctx.effect(() => () => {
         for (const dispose of disposers) {
           try { dispose() } catch {}

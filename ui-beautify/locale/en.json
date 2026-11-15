@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "UI Beautify",
+    "description": "Off by default: when enabled it restyles conversation tables and folds reasoning/tool rows into an icon strip; refresh the page to apply. If styles linger after switching this sub-plugin off, restart DSH to stop them entirely."
+  }
+}

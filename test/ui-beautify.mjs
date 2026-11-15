@@ -2,19 +2,19 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { name } from '../markdown/index.js'
+import { name } from '../ui-beautify/index.js'
 
 const ENTRY_SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-const MARKDOWN_CSS = /const MARKDOWN_CSS = ("(?:[^"\\]|\\.)*")/.exec(ENTRY_SOURCE)[1]
+const UI_BEAUTIFY_CSS = /const UI_BEAUTIFY_CSS = ("(?:[^"\\]|\\.)*")/.exec(ENTRY_SOURCE)[1]
 const PATCH = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const ICON = readFileSync(new URL('../markdown/icon.png', import.meta.url))
+const ICON = readFileSync(new URL('../ui-beautify/icon.png', import.meta.url))
 
-assert.equal(name, 'heipm-markdown')
-assert.match(PATCH, /- id: dsh-heipm-markdown\n\s+name: 'dsh-heipm\/markdown'\n\s+disabled: true/,
-  'markdown sub-plugin must be listed and disabled by default')
-assert.equal(PKG.exports['./markdown'], './markdown/index.js')
-assert.equal(PKG.exports['./markdown/icon'], './markdown/icon.png', 'plugin metadata only accepts real image files')
+assert.equal(name, 'heipm-ui-beautify')
+assert.match(PATCH, /- id: dsh-heipm-ui-beautify\n\s+name: 'dsh-heipm\/ui-beautify'\n\s+disabled: true/,
+  'ui-beautify sub-plugin must be listed and disabled by default')
+assert.equal(PKG.exports['./ui-beautify'], './ui-beautify/index.js')
+assert.equal(PKG.exports['./ui-beautify/icon'], './ui-beautify/icon.png', 'plugin metadata only accepts real image files')
 assert.ok(!PKG.files.some(file => file.endsWith('.css')), 'the host only serves .js, so no .css may be shipped')
 assert.ok(!PKG.files.some(file => file.includes('client.markdown')), 'no markdown chunk is left behind')
 assert.ok(ICON.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'the icon must be a real PNG file')
@@ -22,13 +22,13 @@ assert.ok(ICON.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 
 /* 组装契约：这几条行为测试覆盖不到（分块方式 / 结构守卫），只能查源码。 */
 assert.ok(ENTRY_SOURCE.includes("require.async('./client.procedures.js')"), 'the procedures chunk stays lazy')
 assert.ok(ENTRY_SOURCE.includes("parent.tagName === 'TABLE'"), 'a table that is its own wrapper must be skipped')
-const INLINE_CSS = JSON.parse(MARKDOWN_CSS)
+const INLINE_CSS = JSON.parse(UI_BEAUTIFY_CSS)
 for (const rule of ['[class*="_tableScroll"]', '[class*="_tableFill"]', 'hm-table-toggle', 'cv-table-collapsed']) {
   assert.ok(INLINE_CSS.includes(rule), 'the entry must carry the table stylesheet: ' + rule)
 }
 /* 展开靠 class、外壳靠 _tableScroll 前缀、按钮不被 style.display 隐藏、apply 会装样式：
    这几条已由下面的点击 / 折叠 / 短表 / 启动断言从行为上覆盖，不再查源码。 */
-assert.ok(JSON.parse(MARKDOWN_CSS).includes('[class*="_tableScroll"] > table'), 'the inlined stylesheet ships the table rules')
+assert.ok(JSON.parse(UI_BEAUTIFY_CSS).includes('[class*="_tableScroll"] > table'), 'the inlined stylesheet ships the table rules')
 
 function makeTree() {
   const descendants = node => node.children.flatMap(child => [child, ...descendants(child)])
@@ -189,9 +189,9 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 plugin.apply(ctx)
 await flush()
 
-const styleTag = tree.head.children.find(node => node.tagName === 'style' && node.getAttribute('data-plugin-css') === 'heipm:markdown')
-assert.ok(styleTag, 'apply must append the markdown stylesheet')
-assert.equal(styleTag.dataset.plugin, 'dsh-heipm/markdown', 'the tag must be claimed by the sub-plugin')
+const styleTag = tree.head.children.find(node => node.tagName === 'style' && node.getAttribute('data-plugin-css') === 'heipm:ui-beautify')
+assert.ok(styleTag, 'apply must append the ui-beautify stylesheet')
+assert.equal(styleTag.dataset.plugin, 'dsh-heipm/ui-beautify', 'the tag must be claimed by the sub-plugin')
 assert.ok(styleTag.textContent.includes("[class*='_tableScroll'] > table"), 'the tag must carry the table styles')
 assert.ok(!styleTag.textContent.includes(':where('), 'the rules must not hide behind a scope selector no element carries')
 assert.ok(styleTag.textContent.trimStart().startsWith('.'), 'the stylesheet starts with a real selector')
@@ -211,10 +211,10 @@ toggles[0].dispatch('click')
 assert.ok(wrapper.className.includes('cv-table-collapsed'), 'clicking again hides the table')
 
 assert.ok(observers.length >= 1, 'apply must observe the document for streaming tables')
-assert.ok(!ENTRY_SOURCE.includes("ctx.get('heipm-markdown')"), 'the entry must not poll a host service name the browser context cannot resolve')
+assert.ok(!ENTRY_SOURCE.includes("ctx.get('heipm-ui-beautify')"), 'the entry must not poll a host service name the browser context cannot resolve')
 assert.ok(!/setInterval\(\s*\(\)\s*=>\s*\{[^}]*revert/.test(ENTRY_SOURCE), 'teardown belongs to the effect disposer, not a timer')
 
-const shippedCss = JSON.parse(MARKDOWN_CSS)
+const shippedCss = JSON.parse(UI_BEAUTIFY_CSS)
 for (const rule of [
   '[class*="_tableScroll"] > table thead th',
   '[class*="_tableFill"] > table thead th',
@@ -232,13 +232,13 @@ assert.ok(/\.hm-table-toggle \{[^}]*width: 100%/.test(shippedCss), 'the toggle t
 assert.ok(!shippedCss.includes('.md-table-wide'), 'the stylesheet must not depend on the wide-table literal class')
 assert.ok(shippedCss.length > 2000, 'the stylesheet is shipped in full')
 
-const styleTagRef = tree.head.children.find(node => node.tagName === 'style' && node.getAttribute('data-plugin-css') === 'heipm:markdown')
+const styleTagRef = tree.head.children.find(node => node.tagName === 'style' && node.getAttribute('data-plugin-css') === 'heipm:ui-beautify')
 assert.ok(styleTagRef, 'stylesheet is still installed at startup')
 styleTagRef.remove()
 const headObserver = observers.find(observer => observer.targets.includes(tree.head))
 assert.ok(headObserver, 'the entry must watch the head for a lost stylesheet')
 headObserver.callback([{ addedNodes: [] }])
-const restored = tree.head.children.find(node => node.tagName === 'style' && node.getAttribute('data-plugin-css') === 'heipm:markdown')
+const restored = tree.head.children.find(node => node.tagName === 'style' && node.getAttribute('data-plugin-css') === 'heipm:ui-beautify')
 assert.ok(restored, 'losing the stylesheet tag must reinstall it')
 
 const disposers = []
@@ -251,7 +251,7 @@ assert.ok(!wrapper.className.includes('cv-table-collapsed'), 'disposing must dro
 assert.ok(!wrapper.className.includes('cv-table'), 'disposing must unstamp the wrapper found through its table')
 assert.ok(observers[0].disconnected, 'the disposer must stop the observer')
 
-console.log('ok   markdown styling lives in the entry and installs one live stylesheet')
+console.log('ok   ui-beautify styling lives in the entry and installs one live stylesheet')
 console.log('ok   tables get an expand/collapse toggle in front of the wrapper')
 
 /* 关闭状态：一问一答得到 enabled:false 时，样式与按钮都不该出现（不必重启 DSH）。 */
@@ -264,7 +264,7 @@ offPlugin.apply({
   effect: callback => { callback() },
 })
 await flush()
-assert.equal(offTree.head.children.filter(node => node.getAttribute('data-plugin-css') === 'heipm:markdown').length, 0, 'a disabled sub-plugin must not install the stylesheet')
+assert.equal(offTree.head.children.filter(node => node.getAttribute('data-plugin-css') === 'heipm:ui-beautify').length, 0, 'a disabled sub-plugin must not install the stylesheet')
 assert.equal(offTree.body.children.filter(offTree.hasMark).length, 0, 'a disabled sub-plugin must not add toggles')
 const tick = tree.intervals.find(entry => entry.ms === 2000)
 assert.ok(tick, 'the entry must re-check the switch every 2s so disabling takes effect without a restart')
@@ -273,19 +273,21 @@ await tick.fn()
 await flush()
 assert.ok(tree.requests.length > requestsBeforeTick, 'a tick must ask the host for the switch again')
 const switchCall = tree.requests.find(entry => {
-  try { return JSON.parse(entry.init.body).action === 'markdown' } catch { return false }
+  try { return JSON.parse(entry.init.body).action === 'ui-beautify' } catch { return false }
 })
-assert.ok(switchCall, 'the switch must be read from the host markdown action')
+assert.ok(switchCall, 'the switch must be read from the host ui-beautify action')
 
 console.log('ok   the switch is honoured without a restart')
 
-/* 宿主侧读补丁：只认 dsh-heipm-markdown 自己的 disabled 行。 */
+/* 宿主侧读补丁：只认 dsh-heipm-ui-beautify 自己的 disabled 行。 */
 const { __test } = await import('../index.js')
-assert.equal(__test.patchDisablesMarkdown('- id: dsh-heipm-markdown\n  disabled: true\n'), true, 'an explicit disable is read from the profile patch')
-assert.equal(__test.patchDisablesMarkdown('- id: dsh-heipm-markdown\n  disabled: false\n'), false, 'an explicit enable wins')
-assert.equal(__test.patchDisablesMarkdown('- id: dsh-heipm-procedures\n  disabled: true\n'), false, 'other sub-plugins must not switch the styles off')
-assert.equal(__test.patchDisablesMarkdown('- id: dsh-heipm-markdown\n'), false, 'a missing disabled line keeps it on')
-const liveState = await __test.markdownState({ get: () => undefined })
+assert.equal(__test.patchDisablesUiBeautify('- id: dsh-heipm-ui-beautify\n  disabled: true\n'), true, 'an explicit disable is read from the profile patch')
+assert.equal(__test.patchDisablesUiBeautify('- id: dsh-heipm-ui-beautify\n  disabled: false\n'), false, 'an explicit enable wins')
+assert.equal(__test.patchDisablesUiBeautify('- id: dsh-heipm-procedures\n  disabled: true\n'), false, 'other sub-plugins must not switch the styles off')
+assert.equal(__test.patchDisablesUiBeautify('- id: dsh-heipm-ui-beautify\n'), false, 'a missing disabled line keeps it on')
+assert.equal(__test.patchDisablesUiBeautify('- id: dsh-heipm-markdown\n  disabled: true\n'), true, 'the pre-rename id is still read for migration')
+assert.equal(__test.patchDisablesUiBeautify('- id: dsh-heipm-ui-beautify\n  disabled: true\n- id: dsh-heipm-markdown\n  disabled: false\n'), true, 'the new id wins over the legacy one')
+const liveState = await __test.uiBeautifyState({ get: () => undefined })
 assert.equal(liveState.enabled, false, 'without the service the sub-plugin counts as off')
 
 console.log('ok   the host reports the switch from the service and the profile patch')
@@ -353,7 +355,7 @@ brokenPlugin.apply({
   effect: callback => { callback() },
 })
 await flush()
-assert.ok(brokenTree.head.children.some(node => node.getAttribute('data-plugin-css') === 'heipm:markdown'), 'an unavailable switch must not remove the stylesheet')
+assert.ok(brokenTree.head.children.some(node => node.getAttribute('data-plugin-css') === 'heipm:ui-beautify'), 'an unavailable switch must not remove the stylesheet')
 assert.ok(brokenTree.body.children.some(brokenTree.hasMark), 'an unavailable switch must not remove the toggles')
 assert.equal(brokenTable.previousElementSibling.getAttribute('data-hm-table-toggle'), '', 'the toggle still hugs its table')
 

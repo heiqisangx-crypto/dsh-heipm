@@ -12,7 +12,7 @@ const SOURCE = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const SETTINGS_SOURCE = fs.readFileSync(new URL('../client.settings.js', import.meta.url), 'utf8')
 const PROCESS_SOURCE = fs.readFileSync(new URL('../client.process.js', import.meta.url), 'utf8')
 // 入口内联的样式表是唯一来源，测试直接从源码里取。
-const STYLES = JSON.parse(/const MARKDOWN_CSS = ("(?:[^"\\]|\\.)*")/.exec(SOURCE)[1])
+const STYLES = JSON.parse(/const UI_BEAUTIFY_CSS = ("(?:[^"\\]|\\.)*")/.exec(SOURCE)[1])
 
 let factory = null
 const sandbox = { console, setTimeout, clearTimeout, setInterval, clearInterval }

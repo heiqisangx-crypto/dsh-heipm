@@ -7,6 +7,9 @@
     - id: dsh-heipm-quest-list
       name: 'dsh-heipm/quest-list'
       disabled: false
-    - id: dsh-heipm-markdown
-      name: 'dsh-heipm/markdown'
+    - id: dsh-heipm-ui-beautify
+      name: 'dsh-heipm/ui-beautify'
+      disabled: true
+    - id: dsh-heipm-thinking
+      name: 'dsh-heipm/thinking'
       disabled: true

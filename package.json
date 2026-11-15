@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "main": "./index.js",
-  "description": "DSH 项目管理面板：按项目浏览并管理约束、技能、经验流程与任务清单，配套经验流程提示词、quest-list 技能与 Markdown 表格样式。 · DSH project manager panel for constraints, skills, procedures and quest lists.",
+  "description": "DSH 项目管理面板：按项目浏览并管理约束、技能、经验流程与任务清单，配套经验流程提示词、quest-list 技能与 界面美化。 · DSH project manager panel for constraints, skills, procedures and quest lists.",
   "license": "MIT",
   "author": "heiqisang (https://github.com/heiqisangx-crypto)",
   "homepage": "https://github.com/heiqisangx-crypto/dsh-heipm#readme",
@@ -24,7 +24,7 @@
     "procedures",
     "quest-list",
     "task-list",
-    "markdown",
+    "ui-beautify",
     "项目管理",
     "约束",
     "技能",
@@ -52,7 +52,8 @@
     "./procedures": "./procedures/index.js",
     "./procedures/tools": "./procedures/tools.js",
     "./quest-list": "./quest-list/index.js",
-    "./markdown": "./markdown/index.js",
+    "./ui-beautify": "./ui-beautify/index.js",
+    "./thinking": "./thinking/index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.png",
@@ -60,8 +61,10 @@
     "./procedures/icon": "./procedures/icon.png",
     "./quest-list/locale/*.json": "./quest-list/locale/*.json",
     "./quest-list/icon": "./quest-list/icon.png",
-    "./markdown/locale/*.json": "./markdown/locale/*.json",
-    "./markdown/icon": "./markdown/icon.png",
+    "./ui-beautify/locale/*.json": "./ui-beautify/locale/*.json",
+    "./ui-beautify/icon": "./ui-beautify/icon.png",
+    "./thinking/locale/*.json": "./thinking/locale/*.json",
+    "./thinking/icon": "./thinking/icon.png",
     "./package.json": "./package.json"
   },
   "files": [
@@ -80,9 +83,12 @@
     "quest-list/index.js",
     "quest-list/prompt.md",
     "quest-list/SKILL.md",
-    "markdown/index.js",
-    "markdown/icon.png",
-    "markdown/locale/*.json",
+    "ui-beautify/index.js",
+    "thinking/index.js",
+    "ui-beautify/icon.png",
+    "ui-beautify/locale/*.json",
+    "thinking/icon.png",
+    "thinking/locale/*.json",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.png",
@@ -100,7 +106,7 @@
   ],
   "scripts": {
     "prepublishOnly": "npm test",
-    "test": "node test/smoke.mjs && node test/host.mjs && node test/quest-store.mjs && node test/quest-tools.mjs && node test/procedures.mjs && node test/quest-list.mjs && node test/markdown.mjs && node test/process-shelf.mjs && node test/workspace-menu.mjs && node test/workspace-open.mjs && node test/open-folder.mjs && node test/open-folder-route.mjs && node test/ui-contract.mjs && node test/stats.mjs && node test/style-settings.mjs"
+    "test": "node test/smoke.mjs && node test/host.mjs && node test/quest-store.mjs && node test/quest-tools.mjs && node test/procedures.mjs && node test/quest-list.mjs && node test/ui-beautify.mjs && node test/thinking.mjs && node test/process-shelf.mjs && node test/workspace-menu.mjs && node test/workspace-open.mjs && node test/open-folder.mjs && node test/open-folder-route.mjs && node test/ui-contract.mjs && node test/stats.mjs && node test/style-settings.mjs"
   },
   "dsh": {
     "bundle": {

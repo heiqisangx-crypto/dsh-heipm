@@ -33,14 +33,17 @@ The design therefore stays file-first (no extra database), zero runtime dependen
 | **Per-module refresh** | Clicking a project or section reloads only that module; while the panel is visible a 3-second fingerprint check picks up external edits to constraints, skills, procedures and the quest list (a file being edited is only flagged, never overwritten). | No |
 | **Workspace context menu** | Right-click a workspace row in the built-in DSH sidebar to rename it, remove its registration, or open the project root; colours follow the [style settings](#style-settings). | No |
 | **Style settings** | A new **heipm style** entry in the settings sidebar: accent, panel, card, text, muted text, border and corner radius, applied immediately to the panel and every sub-plugin. | Yes (always mounted in the main plugin) |
-| **Markdown table styling** | Rounded, outlined, zebra-striped wide tables with an expand/collapse toggle; colours follow the style settings. | Yes (off by default) |
-| **Process shelf** | Reasoning and tool-call rows between two prose blocks collapse into one icon-only strip; clicking an icon opens a right-side drawer with that step's detail (reasoning text, or a tool's command and output) and its elapsed time. **Visual tidying only — measured to save no performance.** | Yes (ships with the Markdown sub-plugin) |
+| **UI beautify** | Rounded, outlined, zebra-striped wide tables with an expand/collapse toggle; colours follow the style settings. | Yes (off by default) |
+| **Process shelf** (ships with UI beautify) | Reasoning and tool-call rows between two prose blocks collapse into one icon-only strip; clicking an icon opens a right-side drawer with that step's detail (reasoning text, or a tool's command and output) and its elapsed time. **Visual tidying only — measured to save no performance.** | Yes (rides with UI beautify) |
+| **Chinese thinking** | Appends one "think in Simplified Chinese" instruction to the end of the system prompt, so reasoning comes out in Chinese; replies still follow the user's language. Also registered as a required runtime context, so fixed-prompt (minimal) presets keep it. | Yes (off by default) |
 
-> The "Yes" rows are three separate sub-plugins (procedures, quest list, Markdown — the process shelf rides along with Markdown) plus the style settings page that always lives in the main plugin. Sub-plugins can be disabled independently in the profile; see [Configuration](#configuration) for when prompt/style changes take effect.
+> The "Yes" rows are four separate sub-plugins (procedures, quest list, UI beautify, Chinese thinking — the process shelf rides along with UI beautify) plus the style settings page that always lives in the main plugin. Sub-plugins can be disabled independently in the profile; see [Configuration](#configuration) for when prompt/style changes take effect.
 
 ## Sources & references
 
 **Procedures is not original to this plugin**: the prompt, the knowledge-card format (`INDEX.template.md` / `card-template.md` / `CLASSIFY.md`) and the "search the cards by task words before you start" rule come from [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures). This repository only moves it into the panel, under `.dsh/dsh-heipm/procedures/`, and rewires it to the plugin's data contract.
+
+**Chinese thinking is not original either**: the prompt text comes from [dsh-thinking-language](https://github.com/liangzz1998/dsh-thinking-language) (MIT, Copyright (c) liangzz1998). This repository only adopts it as an off-by-default `thinking/` sub-plugin, drops the options and keeps the original sentence.
 
 The engineering discipline behind the rules draws on:
 
@@ -58,7 +61,8 @@ client.procedures.js     Procedures client chunk (must stay at the package root)
 client.quest.js          Quest-list client chunk (must stay at the package root)
 procedures/              Procedures host sub-plugin: index.js / prompt.md / tools.js
 quest-list/              Quest-list host sub-plugin: index.js / prompt.md / SKILL.md
-markdown/                Markdown sub-plugin: index.js / icon.png
+ui-beautify/             UI-beautify sub-plugin: index.js / icon.png / locale
+thinking/                Chinese-thinking sub-plugin: index.js
 templates/               Built-in card templates and tools
 docs/HOST_CONTRACT.md    DSH dependency contract, kill switch and upgrade checklist
 test/                    Dependency-free tests
@@ -122,14 +126,17 @@ To pin an exact release, download the tag archive from [Releases](https://github
 
 ## Configuration
 
-Sub-plugin defaults live in `cordis.patch.yml`. `dsh-heipm-procedures`, `dsh-heipm-quest-list` and `dsh-heipm-markdown` are all **optional**; enable them as needed:
+Sub-plugin defaults live in `cordis.patch.yml`. `dsh-heipm-procedures`, `dsh-heipm-quest-list`, `dsh-heipm-ui-beautify` and `dsh-heipm-thinking` are all **optional**; enable them as needed:
 
 | id | Default | Purpose |
 | --- | --- | --- |
 | `dsh-heipm` | on | Project manager panel (constraints / skills / quest list / context menu / style settings) |
 | `dsh-heipm-procedures` | off | Procedures section, prompt and tools |
 | `dsh-heipm-quest-list` | on | Quest-list prompt and skill |
-| `dsh-heipm-markdown` | off | Session Markdown table styling and the process shelf |
+| `dsh-heipm-ui-beautify` | off | Session UI beautify: table styling and the process shelf |
+| `dsh-heipm-thinking` | off | Chinese-thinking instruction in the system prompt (no options; the toggle is the config) |
+
+> **Renamed**: the `dsh-heipm-markdown` sub-plugin (`markdown/`) is now `dsh-heipm-ui-beautify` (`ui-beautify/`). After upgrading, change the `- id: dsh-heipm-markdown` line in your profile to `- id: dsh-heipm-ui-beautify`; otherwise it falls back to its default (off).
 
 Override by id in the profile `cordis.patch.yml`, for example:
 
@@ -140,7 +147,7 @@ Override by id in the profile `cordis.patch.yml`, for example:
 
 ### When changes take effect
 
-After enabling, disabling or updating any sub-plugin, **restart DSH**. Procedures and the quest list inject content into the system prompt (the quest list also registers the `quest-list` skill; procedures registers four `/proc-*` commands), and those changes only take effect in a **new session** — an existing session's system prompt is not hot-reloaded. Markdown styling injects no prompt; it only styles session tables through client-side CSS and folds process rows into the icon strip.
+After enabling, disabling or updating any sub-plugin, **restart DSH**. Procedures, the quest list and Chinese thinking inject content into the system prompt (the quest list also registers the `quest-list` skill; procedures registers four `/proc-*` commands), and those changes only take effect in a **new session** — an existing session's system prompt is not hot-reloaded. Chinese thinking injects only prompt text (dual channel: section + required context), so it also needs a restart and a new session. UI beautify injects no prompt; it only styles session tables through client-side CSS and folds process rows into the icon strip.
 
 ## Style settings
 
@@ -178,7 +185,7 @@ No runtime dependencies; tests use Node built-ins only:
 npm test
 ```
 
-Tests cover the host data layer (collect / save / delete / quest list / per-module refresh and file fingerprints / theme file), client rendering, markdown styling, the process shelf, style settings, the workspace context menu, the UI contract and kill switches; **13 suites, 324 assertions** today.
+Tests cover the host data layer (collect / save / delete / quest list / per-module refresh and file fingerprints / theme file), client rendering, UI beautify, the process shelf, style settings, the workspace context menu, the UI contract and kill switches; **13 suites, 324 assertions** today.
 
 ## Compatibility
 

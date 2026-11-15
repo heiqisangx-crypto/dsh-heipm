@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Chinese thinking",
+    "description": "Off by default: when enabled it appends a \"think in Simplified Chinese\" instruction to the end of the system prompt; replies still follow the user's language. Also registered as a required runtime context, so fixed-prompt presets keep it."
+  }
+}
