@@ -62,6 +62,15 @@ window.__ModuleLoader__.load({
       'track.left': '{count} left',
       'track.locked': 'Tracked: stays expanded',
       'track.picker': 'Track a requirement (click again to stop)',
+      'evidence.badge': 'Evidence',
+      'evidence.show': 'View evidence',
+      'evidence.title': 'Acceptance evidence',
+      'evidence.copy': 'Copy',
+      'evidence.copied': 'Evidence copied.',
+      'evidence.copyFailed': 'Copy failed; select the text manually.',
+      'evidence.missing': 'No evidence',
+      'evidence.missingHint': 'Awaiting acceptance but no evidence recorded yet.',
+      'action.close': 'Close',
     }
 
     const ZH = {
@@ -124,6 +133,15 @@ window.__ModuleLoader__.load({
       'track.all': '全部 {count}',
       'track.search': '搜索需求…',
       'track.none': '没有匹配的需求',
+      'evidence.badge': '证据',
+      'evidence.show': '查看证据',
+      'evidence.title': '验收证据',
+      'evidence.copy': '复制',
+      'evidence.copied': '证据已复制。',
+      'evidence.copyFailed': '复制失败，请手动选中文本。',
+      'evidence.missing': '缺证据',
+      'evidence.missingHint': '已待验收，但还没有记录证据。',
+      'action.close': '关闭',
     }
 
     const CSS = `      .pm-quest-list { display: flex; flex-direction: column; gap: 10px; padding: 0 20px 32px; overflow: auto; min-height: 0; }
@@ -285,7 +303,204 @@ window.__ModuleLoader__.load({
       }
       .pm-quest-row:hover .pm-quest-track, .pm-quest-track[data-on="true"] { opacity: 1; }
       .pm-quest-track:hover { border-color: var(--pm-accent); color: var(--pm-accent-strong); }
-      .pm-quest-track[data-on="true"] { border-color: var(--pm-accent); color: var(--pm-accent-strong); background: var(--pm-accent-soft); }`
+      .pm-quest-track[data-on="true"] { border-color: var(--pm-accent); color: var(--pm-accent-strong); background: var(--pm-accent-soft); }
+      /* 证据：有证据显示可点胶囊，待验收却无证据显示红标（只读，不可编辑）。 */
+      .pm-quest-ev { flex: 0 0 auto; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font: inherit; font-size: 11px; line-height: 1.6; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--pm-accent) 40%, transparent); background: transparent; color: var(--pm-accent-strong); cursor: pointer; }
+      .pm-quest-ev:hover { border-color: var(--pm-accent); background: var(--pm-accent-softer); }
+      .pm-quest-ev:focus-visible { outline: 2px solid var(--pm-accent-ring); outline-offset: 2px; }
+      .pm-quest-ev[data-state="missing"] { cursor: default; border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); color: var(--dsw-alias-state-error-primary); }
+      .pm-quest-dialog[data-kind="evidence"] { width: min(680px, calc(100vw - 48px)); }
+      .pm-quest-ev-body { margin: 0; max-height: 45vh; overflow: auto; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); word-break: break-word; user-select: text; }
+      .pm-quest-ev-body .pm-md { font-size: 12.5px; line-height: 1.7; }
+      .pm-quest-ev-body .pm-md > :first-child { margin-top: 0; }
+      .pm-quest-ev-body .pm-md > :last-child { margin-bottom: 0; }
+      .pm-quest-ev-body .pm-md h1, .pm-quest-ev-body .pm-md h2, .pm-quest-ev-body .pm-md h3, .pm-quest-ev-body .pm-md h4 { margin: 12px 0 6px; line-height: 1.35; }
+      .pm-quest-ev-body .pm-md h1 { font-size: 16px; }
+      .pm-quest-ev-body .pm-md h2 { font-size: 14.5px; }
+      .pm-quest-ev-body .pm-md h3 { font-size: 13.5px; }
+      .pm-quest-ev-body .pm-md h4 { font-size: 12.5px; }
+      .pm-quest-ev-body .pm-md p { margin: 8px 0; }
+      .pm-quest-ev-body .pm-md ul, .pm-quest-ev-body .pm-md ol { margin: 8px 0; padding-left: 22px; }
+      .pm-quest-ev-body .pm-md li { margin: 3px 0; }
+      .pm-quest-ev-body .pm-md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; padding: 1px 5px; border-radius: 5px; background: var(--pm-accent-softer); color: var(--pm-accent-strong); }
+      .pm-quest-ev-body .pm-md pre { margin: 10px 0; padding: 10px 12px; border-radius: 8px; overflow: auto; background: var(--dsw-alias-bg-layer-2); }
+      .pm-quest-ev-body .pm-md pre code { padding: 0; background: transparent; color: var(--dsw-alias-label-primary); font-size: 11.5px; line-height: 1.55; }
+      .pm-quest-ev-body .pm-md blockquote { margin: 10px 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); }
+      .pm-quest-ev-body .pm-md a { color: var(--pm-accent-strong); text-decoration: none; }
+      .pm-quest-ev-body .pm-md a:hover { text-decoration: underline; }
+      .pm-quest-ev-body .pm-md hr { border: 0; border-top: 1px solid var(--dsw-alias-border-l1); margin: 12px 0; }
+      .pm-quest-ev-body .pm-md .pm-table { overflow: auto; margin: 10px 0; }
+      .pm-quest-ev-body .pm-md table { border-collapse: collapse; width: 100%; }
+      .pm-quest-ev-body .pm-md th, .pm-quest-ev-body .pm-md td { border: 1px solid var(--dsw-alias-border-l1); padding: 5px 8px; text-align: left; vertical-align: top; }
+      .pm-quest-ev-body .pm-md th { background: var(--dsw-alias-bg-layer-2); font-weight: 600; }
+      .pm-quest-ev-body .pm-md img { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-2); }
+      .pm-quest-ev-body .pm-md .pm-md-img-warn { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; color: var(--dsw-alias-state-error-primary); border: 1px dashed color-mix(in srgb, var(--dsw-alias-state-error-primary) 50%, transparent); }`
+
+    /* ----- 证据 Markdown 渲染（只读子集；与 client.procedures.js 的解析器同源，改一边要同步另一边） ----- */
+
+    /* 证据图片按项目根解析：远端地址原样放行，本地相对路径走插件路由。 */
+
+    function resolveEvidenceSrc(raw, projectPath) {
+      const ASSET_ROUTE = '/dsh-heipm/asset'
+      const src = String(raw == null ? '' : raw).trim()
+      if (!src) return ''
+      if (/^(https?:)?\/\//i.test(src) || src.startsWith('data:image/')) return src
+      const file = src.replace(/^file:\/\//i, '')
+      return ASSET_ROUTE + '?projectPath=' + encodeURIComponent(projectPath || '') + '&p=' + encodeURIComponent(file)
+    }
+
+    function imageNode(src, alt, key, projectPath) {
+      const resolved = resolveEvidenceSrc(src, projectPath)
+      if (/^https?:\/\//i.test(resolved)) return h('img', { key, src: resolved, alt: alt || '', loading: 'lazy' })
+      return h(EvidenceImage, { key, src: resolved, alt: alt || '', hint: String(src) })
+    }
+
+    /** 本地图片加载失败就显示路径，别留一个破图。 */
+    function EvidenceImage({ src, alt, hint }) {
+      const [failed, setFailed] = useState(false)
+      if (failed) return h('span', { className: 'pm-md-img-warn' }, (alt || hint) + '（无法显示）')
+      return h('img', { src, alt, loading: 'lazy', onError: () => setFailed(true) })
+    }
+
+    function mdInline(text, keyPrefix, projectPath) {
+      const source = String(text == null ? '' : text)
+      const pattern = /(\*\*[^*]+\*\*|`[^`]+`|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\))/g
+      const nodes = []
+      let last = 0
+      let index = 0
+      let match
+      while ((match = pattern.exec(source)) !== null) {
+        if (match.index > last) nodes.push(source.slice(last, match.index))
+        const token = match[0]
+        const key = keyPrefix + '-i' + index
+        if (token.startsWith('![')) {
+          const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)
+          nodes.push(imageNode(image[2], image[1], key, projectPath || ''))
+        } else if (token.startsWith('**')) nodes.push(h('strong', { key }, token.slice(2, -2)))
+        else if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)))
+        else {
+          const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
+          nodes.push(h('a', { key, href: link[2], target: '_blank', rel: 'noreferrer' }, link[1]))
+        }
+        last = match.index + token.length
+        index += 1
+      }
+      if (last < source.length) nodes.push(source.slice(last))
+      return nodes.length ? nodes : ''
+    }
+
+    function mdSplitRow(line) {
+      return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
+    }
+
+    function mdBlockStart(line) {
+      return /^(#{1,4}\s|```|>|\||\s*[-*+]\s|\s*\d+[.)]\s|----|\*\*\*)/.test(line)
+    }
+
+    function parseMarkdown(source, projectPath) {
+      const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n')
+      const blocks = []
+      let index = 0
+      let key = 0
+      const nextKey = () => 'md-' + (key++)
+
+      while (index < lines.length) {
+        const line = lines[index]
+        if (!line.trim()) { index += 1; continue }
+
+        if (/^```/.test(line.trim())) {
+          const body = []
+          index += 1
+          while (index < lines.length && !/^```\s*$/.test(lines[index].trim())) {
+            body.push(lines[index])
+            index += 1
+          }
+          if (index < lines.length) index += 1
+          blocks.push(h('pre', { key: nextKey() }, h('code', null, body.join('\n'))))
+          continue
+        }
+
+        if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) {
+          blocks.push(h('hr', { key: nextKey() }))
+          index += 1
+          continue
+        }
+
+        const heading = /^(#{1,4})\s+(.*?)\s*#*\s*$/.exec(line)
+        if (heading) {
+          blocks.push(h('h' + heading[1].length, { key: nextKey() }, mdInline(heading[2], nextKey(), projectPath)))
+          index += 1
+          continue
+        }
+
+        if (/^\s*>/.test(line)) {
+          const parts = []
+          while (index < lines.length && /^\s*>/.test(lines[index])) {
+            parts.push(lines[index].replace(/^\s*>\s?/, ''))
+            index += 1
+          }
+          blocks.push(h('blockquote', { key: nextKey() },
+            parts.map((part, partIndex) => h('p', { key: 'q' + partIndex }, mdInline(part, 'q' + partIndex, projectPath)))))
+          continue
+        }
+
+        if (/^\s*\|.*\|\s*$/.test(line) && index + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[index + 1])) {
+          const head = mdSplitRow(line)
+          index += 2
+          const rows = []
+          while (index < lines.length && /^\s*\|.*\|\s*$/.test(lines[index])) {
+            rows.push(mdSplitRow(lines[index]))
+            index += 1
+          }
+          const headCells = head.map((cell, cellIndex) => h('th', { key: 'h' + cellIndex }, mdInline(cell, 'h' + cellIndex, projectPath)))
+          const bodyRows = rows.map((row, rowIndex) =>
+            h('tr', { key: 'r' + rowIndex }, row.map((cell, cellIndex) =>
+              h('td', { key: 'c' + cellIndex }, mdInline(cell, 'r' + rowIndex + '-' + cellIndex, projectPath)))))
+          blocks.push(h('div', { key: nextKey(), className: 'pm-table' },
+            h('table', null,
+              h('thead', null, h('tr', null, headCells)),
+              h('tbody', null, bodyRows),
+            ),
+          ))
+          continue
+        }
+
+        if (/^\s*[-*+]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
+            items.push(h('li', { key: nextKey() }, mdInline(lines[index].replace(/^\s*[-*+]\s+/, ''), nextKey(), projectPath)))
+            index += 1
+          }
+          blocks.push(h('ul', { key: nextKey() }, items))
+          continue
+        }
+
+        if (/^\s*\d+[.)]\s+/.test(line)) {
+          const items = []
+          while (index < lines.length && /^\s*\d+[.)]\s+/.test(lines[index])) {
+            items.push(h('li', { key: nextKey() }, mdInline(lines[index].replace(/^\s*\d+[.)]\s+/, ''), nextKey(), projectPath)))
+            index += 1
+          }
+          blocks.push(h('ol', { key: nextKey() }, items))
+          continue
+        }
+
+        const paragraph = []
+        while (index < lines.length && lines[index].trim() && !mdBlockStart(lines[index])) {
+          paragraph.push(lines[index].trim())
+          index += 1
+        }
+        if (!paragraph.length) { index += 1; continue }
+        blocks.push(h('p', { key: nextKey() }, mdInline(paragraph.join(' '), nextKey(), projectPath)))
+      }
+
+      return blocks
+    }
+
+    function MarkdownView({ content, projectPath }) {
+      const blocks = useMemo(() => parseMarkdown(content, projectPath || ''), [content, projectPath])
+      return h('div', { className: 'pm-md' }, blocks)
+    }
 
     const NEXT_STATE = { open: 'running', running: 'awaiting', awaiting: 'done', done: 'open' }
 
@@ -441,6 +656,8 @@ window.__ModuleLoader__.load({
         const [pickQuery, setPickQuery] = useState('')
         // 输入/确认弹窗：Electron 不支持 window.prompt，改用页内弹窗。
         const [ask, setAsk] = useState(null)
+        // 证据只读：{ title, text }，点胶囊时填充。
+        const [evidenceView, setEvidenceView] = useState(null)
         const askResolve = useRef(null)
         const alive = useRef(true)
         const projectPath = project && project.path ? project.path : null
@@ -648,6 +865,41 @@ window.__ModuleLoader__.load({
             })
         }
 
+        /** 证据胶囊：有证据可点开；待验收没证据显示红标；其余一律不占位。 */
+        function evidenceButton(item) {
+          const text = item.evidence ? String(item.evidence) : ''
+          if (text) {
+            return h('button', {
+              type: 'button',
+              className: 'pm-quest-ev',
+              'data-state': 'has',
+              title: t('evidence.show'),
+              'aria-label': t('evidence.show'),
+              onClick: event => {
+                event.stopPropagation()
+                setEvidenceView({ title: t('evidence.title'), text })
+              },
+            }, t('evidence.badge'))
+          }
+          if (!item.seq && item.state === 'awaiting') {
+            return h('span', { className: 'pm-quest-ev', 'data-state': 'missing', title: t('evidence.missingHint') }, t('evidence.missing'))
+          }
+          return null
+        }
+
+        /** 复制证据：剪贴板不可用时退化成提示，不静默失败。 */
+        async function copyEvidence(text) {
+          try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(text)
+              setEvidenceView(null)
+              setNotice(t('evidence.copied'))
+              return
+            }
+          } catch {}
+          setNotice(t('evidence.copyFailed'))
+        }
+
         function renderLeaf(item) {
           const disabled = Boolean(doc.keepOpen || busy[item.line])
           const label = item.state === 'done' ? '✓' : item.state === 'awaiting' ? '–' : ''
@@ -667,6 +919,7 @@ window.__ModuleLoader__.load({
               onClick: () => cycle(item),
             }, spinner || label),
             h('span', { className: 'pm-quest-text', onClick: () => cycle(item), onDoubleClick: () => { if (item.id) renameItem(item.id, item.label) } }, renderInline(item.label)),
+            evidenceButton(item),
             item.id ? h('button', {
               type: 'button', className: 'pm-quest-mini', title: t('action.addItem'), 'aria-label': t('action.addItem'),
               onClick: (event) => { event.stopPropagation(); addItem(item.id, false) },
@@ -743,6 +996,7 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'pm-quest-head', onClick: () => { if (!isTracked) toggleBranch(item.line) } },
                 item.seq ? h('span', { className: 'pm-quest-seq', title: t('seq.title') || String(item.seq) }, String(item.seq)) : null,
                 h('span', { className: 'pm-quest-head-text' }, renderInline(item.label)),
+                evidenceButton(item),
                 h('span', { className: 'pm-quest-label', 'data-state': isDone ? 'done' : 'open' }, isDone ? t('state.done') : t('state.open')),
                 isTracked ? h('span', { className: 'pm-quest-label', 'data-state': 'tracked' }, t('track.active')) : null,
                 h('button', {
@@ -912,6 +1166,28 @@ window.__ModuleLoader__.load({
           )
           : null
 
+        // 证据弹窗：只读全文，等宽 + 保留换行 + 限高滚动。
+        const evidenceDialog = evidenceView
+          ? h('div', {
+              className: 'pm-quest-overlay',
+              onClick: event => { if (event.target === event.currentTarget) setEvidenceView(null) },
+              onKeyDown: event => { if (event.key === 'Escape') setEvidenceView(null) },
+            },
+            h('div', { className: 'pm-quest-dialog', 'data-kind': 'evidence', role: 'dialog', 'aria-modal': 'true', 'aria-label': evidenceView.title },
+              h('div', { className: 'pm-quest-dialog-title' }, evidenceView.title),
+              h('div', { className: 'pm-quest-ev-body' }, h(MarkdownView, { content: evidenceView.text, projectPath })),
+              h('div', { className: 'pm-quest-dialog-foot' },
+                h('button', {
+                  type: 'button',
+                  className: 'pm-quest-btn',
+                  onClick: () => { copyEvidence(evidenceView.text) },
+                }, t('evidence.copy')),
+                h('button', { type: 'button', className: 'pm-quest-btn primary', onClick: () => setEvidenceView(null) }, t('action.close')),
+              ),
+            ),
+          )
+          : null
+
         /** 纯图标：三条横线 = 列表，四格 = 卡片。 */
         function layoutIcon(kind) {
           const common = {
@@ -1063,6 +1339,7 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'pm-quest-group-body', 'data-layout': 'list' }, trackedItems.map(renderListItem))
               : h('div', { className: 'pm-placeholder' }, h('span', null, t('track.empty'))),
             dialog,
+            evidenceDialog,
           )
         }
 
@@ -1111,6 +1388,7 @@ window.__ModuleLoader__.load({
               )
             : null,
           dialog,
+          evidenceDialog,
         )
       }
 

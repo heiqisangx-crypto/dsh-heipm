@@ -10,13 +10,13 @@ const QUEST_TREE = {
   items: [{
     line: 1, kind: 'heading', level: 1, indent: 0, label: '一、登录页', state: 'open', symbol: '', parent: null,
     children: [
-      { line: 2, kind: 'task', indent: 4, label: '设计验证码接口', state: 'open', symbol: ' ', parent: 1, children: [] },
+      { line: 2, kind: 'task', indent: 4, label: '设计验证码接口', state: 'open', symbol: ' ', parent: 1, children: [], evidence: '**新增** `core/ad.gd`\n\n- tests=479\n- failed=0' },
       { line: 3, kind: 'task', indent: 4, label: '前端验证码组件', state: 'awaiting', symbol: 'O', parent: 1, children: [] },
     ],
   }, {
     line: 4, kind: 'heading', level: 1, indent: 0, label: '二、初始化', state: 'open', symbol: '', parent: null,
     children: [
-      { line: 5, kind: 'task', indent: 4, label: '写文档', state: 'done', symbol: 'x', parent: 4, children: [] },
+      { line: 5, kind: 'task', indent: 4, label: '写文档', state: 'done', symbol: 'x', parent: 4, children: [], evidence: 'test/quest-store.mjs → 20 ok' },
     ],
   }],
   counts: { total: 3, done: 1, awaiting: 1, open: 1 },
@@ -572,6 +572,73 @@ for (const [name, data, section, expected, absent, storage, budget, asyncChunk] 
       // 源码契约：追踪视图必须强制列表，不能跟着布局切成卡片。
       if (!QUEST_SOURCE.includes("'data-layout': 'list' }, trackedItems.map(renderListItem)")) {
         missing.push('the tracking view does not force the list layout')
+      }
+      // 证据：有证据给可点胶囊，待验收无证据给红标；点胶囊不能顺手改状态。
+      if (!sheet || !sheet.textContent.includes('pm-quest-ev')) missing.push('the evidence pill styles are missing')
+      for (const token of ['function evidenceButton', 'function copyEvidence', 'pm-quest-ev-body', 'evidence.missing', "'data-kind': 'evidence'"]) {
+        if (!QUEST_SOURCE.includes(token)) missing.push('the evidence view is incomplete: ' + token)
+      }
+      if (!/event\.stopPropagation\(\)[\s\S]{0,80}setEvidenceView\(/.test(QUEST_SOURCE)) {
+        missing.push('opening the evidence dialog must not toggle the task state')
+      }
+      // smoke 不加载 locale，t() 原样返回 key，所以断言 key 本身。
+      if (!text.includes('evidence.badge')) missing.push('the evidence pill is not rendered')
+      if (!text.includes('evidence.missing')) missing.push('the awaiting task without evidence has no warning')
+      // 证据正文按 Markdown 渲染：解析器必须真的把各种块解析出来，而不只是字符串里有个函数名。
+      if (!/h\('div', \{ className: 'pm-quest-ev-body' \}, h\(MarkdownView/.test(QUEST_SOURCE)) {
+        missing.push('the evidence dialog does not render markdown')
+      }
+      // projectPath 必须一路传到解析器，否则图片会被解析成 projectPath= 的空路径。
+      if (!/function MarkdownView\(\{ content, projectPath \}\)/.test(QUEST_SOURCE) || !QUEST_SOURCE.includes('parseMarkdown(content, projectPath')) {
+        missing.push('MarkdownView drops projectPath instead of forwarding it')
+      }
+      for (const token of ['function resolveEvidenceSrc', 'function EvidenceImage', "'/dsh-heipm/asset'"]) {
+        if (!QUEST_SOURCE.includes(token)) missing.push('the evidence image support is missing: ' + token)
+      }
+      if (!sheet || !sheet.textContent.includes('.pm-quest-ev-body .pm-md')) {
+        missing.push('the evidence markdown styles are missing')
+      }
+      const mdStart = QUEST_SOURCE.indexOf('    function resolveEvidenceSrc(')
+      const mdEnd = QUEST_SOURCE.indexOf('    function MarkdownView(')
+      if (mdStart < 0 || mdEnd < 0) {
+        missing.push('the evidence markdown parser is missing')
+      } else {
+        const sample = [
+          '![存档](.dsh/shots/off.jpg)',
+
+          '# 标题',
+          '',
+          '- 甲 `x`',
+          '',
+          '```',
+          'code',
+          '```',
+          '',
+          '**粗**',
+          '',
+          '| a | b |',
+          '| --- | --- |',
+          '| 1 | 2 |',
+        ].join('\n')
+        const probe = { __md: null }
+        vm.createContext(probe)
+        try {
+          vm.runInContext(
+            'const h = (type, props, ...children) => ({ type, props, children })\n'
+            + 'const useMemo = fn => fn()\n' + 'const useState = value => [value, () => {}]\n'
+            + QUEST_SOURCE.slice(mdStart, mdEnd)
+            + '\n__md = parseMarkdown(' + JSON.stringify(sample) + ',' + JSON.stringify('D:/demo-quest') + ')',
+            probe,
+          )
+        } catch (error) {
+          missing.push('the markdown parser threw: ' + error.message)
+        }
+        const out = JSON.stringify(probe.__md || [])
+        for (const tag of ['"h1"', '"ul"', '"pre"', '"strong"', '"table"']) {
+          if (!out.includes(tag)) missing.push('markdown did not produce ' + tag)
+        }
+        // 图片要变成插件资源地址，而不是原样留在文本里。
+        if (!/asset\?projectPath=[^"]*&p=[^"]*off\.jpg/.test(out)) missing.push('markdown did not turn the image into an asset url')
       }
       // 布局选择要落地到本地存储。
       for (const token of ["'dsh-heipm:quest:layout:'", 'function readLayout', 'function writeLayout']) {

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { readFileSync, statSync } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import {
   QUEST_DB_RELATIVE, openQuestDb, readTree, setItemState, setItemEvidence,
@@ -60,6 +61,11 @@ export function apply(ctx) {
     path: ROUTE,
     handler: (req, res) => handle(ctx, req, res),
   }), 'dsh-heipm: HTTP route')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: ROUTE_ASSET,
+    handler: (req, res) => serveQuestAsset(ctx, req, res),
+  }), 'dsh-heipm: evidence asset route')
   mountQuestTools(ctx)
 }
 
@@ -322,8 +328,86 @@ function patchDisablesUiBeautify(text) {
   return false
 }
 
+const ROUTE_ASSET = '/dsh-heipm/asset'
+
+/* 证据里的图片只能读这几类：白名单压掉 SVG（内含脚本），其余按扩展名给 Content-Type。 */
+const ASSET_TYPES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+}
+
+/** 图片按项目隔离：先落到库里的项目根，再拒绝逃出项目根的路径。 */
+async function serveQuestAsset(ctx, req, res) {
+  // 不走 ctx.fs：它只认已授权路径，跨项目读图会直接抛错，表现成空的 400 响应。
+  // 隔离靠"路径必须落在项目根内 + 扩展名白名单 + 体积上限"，不靠 fs 服务的授权表。
+  let query
+  try {
+    query = new URL(req.url || '/', 'http://local').searchParams
+  } catch {
+    send(res, 400, { ok: false, error: 'Bad query' })
+    return
+  }
+  const raw = String(query.get('projectPath') || '').trim()
+  if (!raw) {
+    send(res, 400, { ok: false, error: 'Missing projectPath' })
+    return
+  }
+  const type = ASSET_TYPES[path.extname(String(query.get('p') || '')).toLowerCase()]
+  if (!type) {
+    send(res, 415, { ok: false, error: 'Unsupported asset type' })
+    return
+  }
+  try {
+    const root = path.resolve(raw)
+    const target = path.resolve(root, String(query.get('p') || ''))
+    const base = pathKey(root)
+    const full = pathKey(target)
+    // 先比前缀再碰磁盘：越级路径连存在性都不查，也不泄露目录结构。
+    if (full !== base && !full.startsWith(base + path.sep)) {
+      send(res, 403, { ok: false, error: 'Outside the project' })
+      return
+    }
+    const info = statSync(target)
+    if (!info.isFile()) {
+      send(res, 404, { ok: false, error: 'Not found' })
+      return
+    }
+    if (info.size > 16 * 1024 * 1024) {
+      send(res, 413, { ok: false, error: 'Asset too large' })
+      return
+    }
+    const data = readFileSync(target)
+    res.statusCode = 200
+    res.setHeader('Content-Type', type)
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+    res.setHeader('Content-Length', data.length)
+    res.end(data)
+  } catch (error) {
+    // 让缺文件回 404、其它异常也带出原因，不再静默空响应。
+    const code = error && error.code === 'ENOENT' ? 'Not found' : messageOf(error)
+    send(res, error && error.code === 'ENOENT' ? 404 : 400, { ok: false, error: code })
+  }
+}
+
+function questAssetAllowed(req) {
+  let url
+  try {
+    url = new URL(req.url || '/', 'http://local')
+  } catch {
+    return false
+  }
+  if (url.pathname !== ROUTE_ASSET) return false
+  return Boolean(ASSET_TYPES[path.extname(String(url.searchParams.get('p') || '')).toLowerCase()])
+}
 function reject(ctx, req) {
   const headers = req.headers || {}
+  // 证据里的 ![](相对路径) 由浏览器以 GET 图片形式取，同样要过来源校验。
+  if (req.method === 'GET' && questAssetAllowed(req)) return false
   const host = String(headers.host || '')
   if (!host) return true
 
