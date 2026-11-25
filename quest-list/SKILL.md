@@ -43,7 +43,7 @@ whenToUse: 用户要开始或继续做任务清单里的某一条、说某条做
 | `quest_write` | 写入，`op`：add_req / add_item / set_state / set_evidence / remove |
 
 - **先读再写**：任何 `quest_write` 前先 `quest_read`，id 只有读出来才知道。
-- **证据**：命令 + 输出、`文件:行号`、测试条数；「没报错」不算。用 **Markdown** 写（列表 / 代码块 / 表格 / 加粗都行），面板会渲染成富文本。
+- **证据是一张三列表**：**用户每一次回答**（原话）｜**日期**｜**耗时**。一行 = 一轮，**行数就是改了几次**；自动验证全绿的过程与结果**不要写**——用户点头才算证据。
 - **回复口径**：正文、标题、表格、结论里提到需求或任务，一律写成 `id + 标题`（如 `r84 dsh-heipm 技术债清理`、`r84-i1 文案同步`）；**禁止单独出现 id**，发送前自查一遍。
 - `remove` 只给面板用，**agent 不要调用**。
 
@@ -53,7 +53,7 @@ whenToUse: 用户要开始或继续做任务清单里的某一条、说某条做
 quest_write({ op: 'add_req', title: '登录页验证码' })              // → { id: 'r5', seq: 5, state: 'empty' }
 quest_write({ op: 'add_item', requirementId: 'r5', title: '生成接口' }) // → { id: 'r5-i1' }
 quest_write({ op: 'set_state', itemId: 'r5-i1', state: 'running' })
-quest_write({ op: 'set_evidence', itemId: 'r5-i1', evidence: 'npm test → 20 ok' })
+quest_write({ op: 'set_evidence', itemId: 'r5-i1', evidence: '| 用户每一次回答 | 日期 | 耗时 |\n|---|---|---|\n| 「这里不对」 | 2026-11-20 | 约 20 分钟 |\n| 「好多了」 | 2026-11-20 | 约 15 分钟 |\n| 「可以了」 | 2026-11-20 | 约 5 分钟 |' })
 quest_write({ op: 'set_state', itemId: 'r5-i1', state: 'awaiting' })
 quest_write({ op: 'set_state', itemId: 'r5-i1', state: 'done' })
 ```

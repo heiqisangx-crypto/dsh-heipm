@@ -1186,29 +1186,56 @@ window.__ModuleLoader__.load({
       return null
     }
 
+    function inProcessDrawer(wrapper) {
+      let node = wrapper
+      for (let depth = 0; node && depth < 40; depth += 1) {
+        const names = String(node.className || '').split(/\s+/)
+        if (names.indexOf('hm-proc-drawer-body') >= 0) return true
+        node = node.parentNode
+      }
+      return false
+    }
+
+    /* 克隆只带走标记属性、不带走事件监听：复用已有按钮时必须补绑一次，否则点了没反应。 */
+    function wireUiBeautifyToggle(toggle, wrapper) {
+      if (!toggle || toggle.__hmToggleWired === true) return
+      toggle.__hmToggleWired = true
+      toggle.addEventListener('click', event => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault()
+        /* 节点可能刚被重建替换：只要还拿得到 wrapper 就照样翻状态并记住选择。 */
+        if (!wrapper) return
+        const next = toggle.getAttribute('aria-expanded') !== 'true'
+        toggle.setAttribute('aria-expanded', next ? 'true' : 'false')
+        uiBeautifyTableState(toggle, wrapper)
+      })
+    }
+
     /* 按钮被 React 重渲染挤走后，重新挂回表格前面，保证始终紧贴自己的表格。 */
     function decorateUiBeautifyTable(wrapper) {
       if (!wrapper || typeof wrapper.querySelector !== 'function') return 0
       if (!isSingleTableShell(wrapper)) return 0
+      /* 过程抽屉里的表格不提供收起：正文每次刷新都整块重建，状态留不住。
+         与其让人反复点一颗时灵时不灵的按钮，不如让表格始终展开、干脆不插按钮。 */
+      if (inProcessDrawer(wrapper)) {
+        const stale = ownUiBeautifyToggle(wrapper)
+        if (stale && typeof stale.remove === 'function') stale.remove()
+        if (wrapper.classList) {
+          wrapper.classList.remove(MARKDOWN_COLLAPSED_CLASS)
+          wrapper.classList.remove('hm-table-collapsed')
+        }
+        return 0
+      }
       const parent = wrapper.parentNode
       if (!parent || typeof parent.insertBefore !== 'function') return 0
       if (wrapper.classList && typeof wrapper.classList.add === 'function') wrapper.classList.add(MARKDOWN_HOST_MARK)
       const existing = ownUiBeautifyToggle(wrapper)
       if (existing) {
+        wireUiBeautifyToggle(existing, wrapper)
         uiBeautifyTableState(existing, wrapper)
         return 0
       }
       const toggle = uiBeautifyTableToggle(wrapper.ownerDocument)
-      toggle.addEventListener('click', event => {
-        if (event && typeof event.preventDefault === 'function') event.preventDefault()
-        if (!wrapper || wrapper.isConnected === false || !isSingleTableShell(wrapper)) {
-          if (typeof toggle.remove === 'function') toggle.remove()
-          return
-        }
-        const next = toggle.getAttribute('aria-expanded') !== 'true'
-        toggle.setAttribute('aria-expanded', next ? 'true' : 'false')
-        uiBeautifyTableState(toggle, wrapper)
-      })
+      wireUiBeautifyToggle(toggle, wrapper)
       parent.insertBefore(toggle, wrapper)
       uiBeautifyTableState(toggle, wrapper)
       return 1
@@ -1352,6 +1379,46 @@ window.__ModuleLoader__.load({
       ensureStyles()
       ensureTables()
       decorateUiBeautifyTables(document)
+      /* 诊断面：抽屉里点不动时，先看按钮到底在不在、有没有监听、外壳合不合格。 */
+      const tableDebug = () => {
+        const bodies = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('.hm-proc-drawer-body') : []
+        const rowsFor = root => {
+          const rows = []
+          for (const table of root.querySelectorAll('table')) {
+            const wrapper = table.parentElement
+            if (!wrapper) continue
+            const toggle = ownUiBeautifyToggle(wrapper)
+            rows.push({
+              shell: String(wrapper.className || '').slice(0, 90),
+              singleTable: isSingleTableShell(wrapper),
+              hasToggle: Boolean(toggle),
+              wired: Boolean(toggle && toggle.__hmToggleWired === true),
+              expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+              collapsed: wrapper.classList ? wrapper.classList.contains(MARKDOWN_COLLAPSED_CLASS) : null,
+            })
+          }
+          return rows
+        }
+        const drawers = []
+        for (const body of bodies) {
+          const drawer = body.parentElement
+          drawers.push({
+            hidden: Boolean(drawer && drawer.hidden),
+            bodyChildren: body.children.length,
+            bodyTables: body.querySelectorAll('table').length,
+            bodyToggles: body.querySelectorAll('[data-hm-table-toggle]').length,
+            scrollish: body.querySelectorAll('[class*="_tableScroll"], [class*="_tableFill"], .pm-table').length,
+            html: String(body.innerHTML || '').replace(/\s+/g, ' ').slice(0, 260),
+            tables: rowsFor(body),
+          })
+        }
+        return {
+          drawers,
+          pageTables: document.querySelectorAll('table').length,
+          pageToggles: document.querySelectorAll('[data-hm-table-toggle]').length,
+        }
+      }
+      if (typeof window !== 'undefined') window.__heipmTableDebug = tableDebug
       let stopShelf = () => {}
       try {
         stopShelf = createProcessShelf()

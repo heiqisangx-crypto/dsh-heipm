@@ -51,7 +51,7 @@ const WRITE_SCHEMA = {
     },
     evidence: {
       type: 'string',
-      description: 'Evidence for set_evidence, written in Markdown (lists, code blocks and tables are rendered in the panel): command and output, file:line, or a test count.',
+      description: 'Evidence for set_evidence, as a 3-column Markdown table: one row per user reply (quote), with its date and time spent; the row count is how many rounds it took. Do not paste automated test output.',
     },
   },
   required: ['op'],
