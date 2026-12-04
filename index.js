@@ -3,13 +3,14 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import {
   QUEST_DB_RELATIVE, openQuestDb, readTree, setItemState, setItemEvidence,
   addRequirement, addItem, removeNode, renameNode, getRevision,
 } from './quest-store.js'
 import { registerQuestTools } from './quest-tools.js'
+import { registerFindTool, registerReportTool } from './procedures/tools.js'
 
 const ROUTE = '/dsh-heipm/api'
 /* 主题存在用户目录而不是某个项目里：插件只有一个外观，跟着人走。 */
@@ -53,20 +54,93 @@ function scaffoldCatalog() {
   }))
 }
 
+/** 启动追踪：挂载链路断在哪一步，重启后看 ~/.dsh/dsh-heipm/boot.log。 */
+export function trace(line) {
+  try {
+    const dir = path.join(os.homedir(), '.dsh', 'dsh-heipm')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(path.join(dir, 'boot.log'), new Date().toISOString() + ' ' + line + '\n')
+  } catch {}
+}
+
 export const inject = ['webServer']
 
 export function apply(ctx) {
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: ROUTE,
-    handler: (req, res) => handle(ctx, req, res),
-  }), 'dsh-heipm: HTTP route')
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: ROUTE_ASSET,
-    handler: (req, res) => serveQuestAsset(ctx, req, res),
-  }), 'dsh-heipm: evidence asset route')
-  mountQuestTools(ctx)
+  trace('host apply')
+  // 先挂 agent 工具：后面注册路由即便抛错，也不该连累工具挂载。
+  try {
+    mountProcedureTools(ctx)
+    trace('after mountProcedureTools')
+  } catch (error) {
+    trace('mountProcedureTools threw: ' + (error && error.message))
+  }
+  try {
+    mountQuestTools(ctx)
+    trace('after mountQuestTools')
+  } catch (error) {
+    trace('mountQuestTools threw: ' + (error && error.message))
+  }
+  try {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      path: ROUTE,
+      handler: (req, res) => handle(ctx, req, res),
+    }), 'dsh-heipm: HTTP route')
+    trace('route 1 registered')
+  } catch (error) {
+    trace('route 1 failed: ' + (error && error.message))
+  }
+  try {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      path: ROUTE_ASSET,
+      handler: (req, res) => serveQuestAsset(ctx, req, res),
+    }), 'dsh-heipm: evidence asset route')
+    trace('route 2 registered')
+  } catch (error) {
+    trace('route 2 failed: ' + (error && error.message))
+  }
+}
+
+/**
+ * proc_report 只跟「经验流程」子插件走：子插件作用域拿不到 tools 服务，
+ * 这里按 globalThis 标记轮询挂载（与 quest 工具同一套模式）。
+ */
+function mountProcedureTools(ctx) {
+  trace('mount: begin')
+  ctx.inject(['tools'], toolsCtx => {
+    trace('mount: injected, toolsCtx.tools=' + Boolean(toolsCtx && toolsCtx.tools))
+    let dispose = null
+    let lastState = null
+    const sync = () => {
+      const flag = globalThis.__heipmProcedures
+      const wanted = Number(flag && flag.count ? flag.count : 0) > 0
+      const state = wanted + '/' + Boolean(dispose)
+      if (state !== lastState) {
+        lastState = state
+        trace('mount: sync wanted=' + wanted + ' mounted=' + Boolean(dispose))
+      }
+      if (wanted && !dispose) {
+        const offs = [registerReportTool(toolsCtx), registerFindTool(toolsCtx)]
+          .filter(off => typeof off === 'function')
+        trace('mount: tools mounted=' + offs.length)
+        if (offs.length) {
+          dispose = () => { for (const off of offs) { try { off() } catch {} } }
+          ctx.logger?.info?.('dsh-heipm: procedure tools mounted (' + offs.length + ')')
+        }
+      } else if (!wanted && dispose) {
+        dispose()
+        dispose = null
+      }
+    }
+    sync()
+    const timer = setInterval(sync, 1500)
+    toolsCtx.effect(() => () => {
+      clearInterval(timer)
+      if (dispose) dispose()
+      dispose = null
+    }, 'dsh-heipm: procedure tools')
+  })
 }
 
 /**

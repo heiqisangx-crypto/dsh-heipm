@@ -1,6 +1,6 @@
 import path from 'node:path'
 import os from 'node:os'
-import { readdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -147,4 +147,236 @@ export async function registerCommands(commands, ctx) {
       return { kind: result.ok ? 'success' : 'error', text: result.text }
     },
   }))
+}
+
+// ---- 流程卡结果上报（proc_report） ----
+// 卡跑得通还是跑不通都要留痕；连续跑不通就标「疑似失效」，别让下个 agent 照抄坏卡。
+
+const REPORT_RESULTS = ['success', 'fail', 'worse']
+const HEALTH_WINDOW = 5
+const SUSPECT_STREAK = 2
+
+function eventsFile(dir) {
+  return path.join(dir, '_stats', 'events.jsonl')
+}
+
+export function readEvents(file) {
+  if (!existsSync(file)) return []
+  const out = []
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const text = line.trim()
+    if (!text) continue
+    try { out.push(JSON.parse(text)) } catch {}
+  }
+  return out
+}
+
+/** 连续失败到阈值就视为失效；worse 只要最近出现过就提醒。 */
+export function cardHealth(file, card, size = HEALTH_WINDOW) {
+  const all = readEvents(file).filter(event => event && event.card === card && REPORT_RESULTS.includes(event.result))
+  const recent = all.slice(-size)
+  let streak = 0
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (all[i].result === 'success') break
+    streak++
+  }
+  const count = key => recent.filter(event => event.result === key).length
+  const verdict = streak >= SUSPECT_STREAK ? 'suspect' : (count('worse') > 0 ? 'worse' : 'ok')
+  return { card, total: all.length, recent: recent.length, success: count('success'), fail: count('fail'), worse: count('worse'), streak, verdict }
+}
+
+export function recordReport(dir, event) {
+  const file = eventsFile(dir)
+  mkdirSync(path.dirname(file), { recursive: true })
+  appendFileSync(file, JSON.stringify(event) + '\n')
+  return file
+}
+
+/** 项目目录：显式参数优先，其次本会话所在工作区，最后退回 cwd。 */
+function reportDir(ctx, exec, explicit) {
+  if (typeof explicit === 'string' && explicit.trim()) return path.resolve(explicit.trim())
+  const agent = exec && exec.agent
+  try {
+    const registry = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
+    if (registry && typeof registry.list === 'function' && agent && agent.id) {
+      const hit = (registry.list() || []).find(space => Array.from(space.sessionIds || [], String).includes(String(agent.id)))
+      if (hit && typeof hit.path === 'string') return hit.path
+    }
+  } catch {}
+  return process.cwd()
+}
+
+const REPORT_SCHEMA = {
+  type: 'object',
+  properties: {
+    card: { type: 'string', description: '卡名（文件名，不带 .md）' },
+    result: { type: 'string', enum: REPORT_RESULTS, description: 'success=照卡解决；fail=照卡没解决；worse=照卡后问题变大' },
+    reason: { type: 'string', description: '失败或变差时必填：缺什么、为什么没成' },
+    steps: { type: 'number', description: '从开工到解决用掉的工具调用数' },
+    perfect: { type: 'boolean', description: '全程没有失败命令、没有返工、用户没否定' },
+    projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
+  },
+  required: ['card', 'result'],
+  additionalProperties: false,
+}
+
+const REPORT_OUTPUT = {
+  type: 'object',
+  properties: {
+    ok: { type: 'boolean' },
+    card: { type: 'string' },
+    result: { type: 'string' },
+    health: { type: 'object' },
+    hint: { type: 'string' },
+  },
+}
+
+export function registerReportTool(ctx) {
+  if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
+  const tool = {
+    name: 'proc_report',
+    description: 'Record how a procedure card worked out: success / fail / worse. '
+      + 'Call it whenever you followed a card, and ALWAYS when the card did not work — '
+      + 'reports feed the suspect flag so the next agent does not copy a broken card.',
+    parameters: REPORT_SCHEMA,
+    output: { schema: REPORT_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    async execute(args, exec) {
+      const card = String(args.card || '').replace(/\.md$/, '').trim()
+      if (!card) throw new Error('proc_report 需要 card（卡名，不带 .md）')
+      const result = String(args.result || '').trim()
+      if (!REPORT_RESULTS.includes(result)) throw new Error('proc_report 的 result 只能是 ' + REPORT_RESULTS.join(' / '))
+      const reason = String(args.reason || '').trim()
+      if (result !== 'success' && !reason) throw new Error('失败或变差时必须写 reason：缺什么、为什么没成')
+      const project = reportDir(ctx, exec, args.projectPath)
+      const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
+      if (!existsSync(dir) || !readdirSync(dir).some(file => file === card + '.md')) {
+        throw new Error('卡库里没有这张卡：' + card + '（先建卡，或用 proc-audit 看现有卡名）')
+      }
+      const file = recordReport(dir, {
+        date: new Date().toISOString().slice(0, 10),
+        card,
+        project: path.basename(project),
+        session: exec && exec.agent && exec.agent.id ? String(exec.agent.id) : '',
+        result,
+        steps: Number.isFinite(Number(args.steps)) ? Number(args.steps) : null,
+        perfect: args.perfect === true,
+        reason,
+        note: '',
+      })
+      const health = cardHealth(file, card)
+      const hint = health.verdict === 'suspect'
+        ? '这张卡最近连续失败 ' + health.streak + ' 次，已标为疑似失效：下个 agent 别再照抄，先把它修好。'
+        : (health.verdict === 'worse' ? '这张卡最近让问题变大过，照做前先确认前提还成立。' : '')
+      return { ok: true, card, result, health, hint }
+    },
+  }
+  let off = null
+  try {
+    off = ctx.tools.register(tool)
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error)
+    ctx.logger?.warn?.('dsh-heipm: proc_report registration failed: ' + message)
+    try {
+      const dir = path.join(os.homedir(), '.dsh', 'dsh-heipm')
+      appendFileSync(path.join(dir, 'boot.log'), new Date().toISOString() + ' [register-failed] ' + message + '\n')
+    } catch {}
+    return null
+  }
+  return typeof off === 'function' ? off : null
+}
+
+// ---- 卡片检索（proc_find） ----
+// 只回「卡名 + 触发条件 + 锚点」，不回正文：让"查一下"比"自己试"更便宜。
+
+const CARD_SKIP = new Set(['_inbox.md', 'INDEX.template.md', 'card-template.md', 'CLASSIFY.md'])
+
+function parseCard(file, text) {
+  const head = /^#\s+(.+)$/m.exec(text)
+  const trigger = /^>\s*\*\*触发\*\*[:：]\s*(.+)$/m.exec(text)
+  const anchorLine = /^>\s*\*\*锚点\*\*[:：]\s*(.+)$/m.exec(text)
+  return {
+    name: file.replace(/\.md$/, ''),
+    title: head ? head[1].trim() : file.replace(/\.md$/, ''),
+    trigger: trigger ? trigger[1].trim() : '',
+    anchors: anchorLine ? anchorLine[1].trim() : '',
+  }
+}
+
+export function findCards(dir, keyword, limit = 5) {
+  const words = String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean)
+  if (!words.length) return { total: 0, shown: 0, cards: [], hint: '给一个任务词，例如「拖动」「导出」「截图」' }
+  let files = []
+  try {
+    files = readdirSync(dir).filter(file => file.endsWith('.md') && !CARD_SKIP.has(file))
+  } catch {
+    return { total: 0, shown: 0, cards: [], hint: '卡库目录不存在：先建 procedures/ 或直接做任务' }
+  }
+  const hits = []
+  for (const file of files) {
+    let text = ''
+    try { text = readFileSync(path.join(dir, file), 'utf8') } catch { continue }
+    const card = parseCard(file, text)
+    const hay = (card.name + ' ' + card.title + ' ' + card.trigger + ' ' + card.anchors).toLowerCase()
+    let score = 0
+    for (const word of words) if (hay.includes(word)) score++
+    if (score > 0) hits.push({ ...card, score })
+  }
+  hits.sort((a, b) => b.score - a.score || a.name.length - b.name.length)
+  const file = eventsFile(dir)
+  const cards = hits.slice(0, limit).map(hit => ({
+    card: hit.name,
+    trigger: hit.trigger,
+    anchors: hit.anchors,
+    verdict: cardHealth(file, hit.name).verdict,
+  }))
+  return {
+    total: hits.length,
+    shown: cards.length,
+    cards,
+    hint: hits.length
+      ? '命中就挑一张打开照做；做完调 proc_report 记结果'
+      : '卡库没覆盖这个词：自己解决，收尾把新坑整理成卡',
+  }
+}
+
+const FIND_SCHEMA = {
+  type: 'object',
+  properties: {
+    keyword: { type: 'string', description: '任务词，空格分隔多个（功能名 / 报错词 / 包名 / 现象词）' },
+    limit: { type: 'number', description: '最多返回几张，默认 5，上限 20' },
+    projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
+  },
+  required: ['keyword'],
+  additionalProperties: false,
+}
+
+export function registerFindTool(ctx) {
+  if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
+  const tool = {
+    name: 'proc_find',
+    description: 'Find procedure cards by task words. Returns only card name + trigger + anchors (never the full text), '
+      + 'so checking is cheaper than improvising. Call it at the start of a task and whenever the same problem shows up twice.',
+    parameters: FIND_SCHEMA,
+    output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    async execute(args, exec) {
+      const keyword = String(args.keyword || '').trim()
+      if (!keyword) throw new Error('proc_find 需要 keyword（任务词）')
+      const project = reportDir(ctx, exec, args.projectPath)
+      const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
+      const limit = Math.max(1, Math.min(Number(args.limit) || 5, 20))
+      return findCards(dir, keyword, limit)
+    },
+  }
+  let off = null
+  try {
+    off = ctx.tools.register(tool)
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error)
+    try {
+      const dir = path.join(os.homedir(), '.dsh', 'dsh-heipm')
+      appendFileSync(path.join(dir, 'boot.log'), new Date().toISOString() + ' [find-register-failed] ' + message + '\n')
+    } catch {}
+    return null
+  }
+  return typeof off === 'function' ? off : null
 }

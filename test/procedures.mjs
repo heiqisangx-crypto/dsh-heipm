@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { apply, inject, name } from '../procedures/index.js'
-import { registerCommands } from '../procedures/tools.js'
+import { registerCommands, registerFindTool, registerReportTool } from '../procedures/tools.js'
 
 const sections = []
 const registered = []
@@ -107,4 +107,70 @@ process.chdir(fallbackCwd)
 assert.equal(fallbackScoped.kind, 'success', 'an unrelated session must fall back to the current directory card dir')
 assert.ok(fallbackScoped.text.includes('卡库评审'), 'the fallback run must still produce a report')
 
-console.log('ok   procedures sub-plugin registers one fixed section and five commands')
+// ---- proc_report：卡跑通/跑不通都要留痕 ----
+const reported = []
+const reportCtx = { tools: { register: definition => { reported.push(definition); return () => {} } } }
+assert.equal(typeof registerReportTool(reportCtx), 'function', 'proc_report must return an unregister function')
+const reportTool = reported.find(entry => entry.name === 'proc_report')
+assert.ok(reportTool, 'proc_report must register')
+assert.ok(reportTool.description.length > 20, 'proc_report needs a description')
+
+const eventsPath = path.join(tempCards, '_stats', 'events.jsonl')
+const okRun = await reportTool.execute(
+  { card: '工具-样例', result: 'success', steps: 3, perfect: true, projectPath: tempProject },
+  { agent: { id: 'sess-x' } },
+)
+assert.equal(okRun.ok, true)
+assert.equal(okRun.health.total, 1)
+assert.equal(okRun.health.verdict, 'ok')
+assert.ok(existsSync(eventsPath), 'proc_report must append events.jsonl')
+
+await assert.rejects(
+  reportTool.execute({ card: '工具-样例', result: 'fail', projectPath: tempProject }, {}),
+  /reason/,
+  'a fail without reason must be rejected',
+)
+await assert.rejects(
+  reportTool.execute({ card: '不存在的卡', result: 'success', projectPath: tempProject }, {}),
+  /没有这张卡/,
+  'an unknown card must be rejected instead of polluting stats',
+)
+await assert.rejects(
+  reportTool.execute({ card: '工具-样例', result: 'meh', projectPath: tempProject }, {}),
+  /result/,
+  'an invalid result must be rejected',
+)
+
+const fail1 = await reportTool.execute({ card: '工具-样例', result: 'fail', reason: '锚点对不上', projectPath: tempProject }, {})
+assert.equal(fail1.health.streak, 1)
+assert.equal(fail1.health.verdict, 'ok', 'one fail after a success is not suspect yet')
+const fail2 = await reportTool.execute({ card: '工具-样例', result: 'fail', reason: '还是对不上', projectPath: tempProject }, {})
+assert.equal(fail2.health.streak, 2)
+assert.equal(fail2.health.verdict, 'suspect', 'two consecutive fails must mark the card suspect')
+assert.ok(fail2.hint.includes('疑似失效'), 'a suspect card must carry a warning in the reply')
+
+const viaSession = await reportTool.execute({ card: '工具-样例', result: 'success', projectPath: tempProject }, {})
+assert.equal(viaSession.ok, true, 'success must clear the streak')
+assert.equal(viaSession.health.streak, 0, 'a success resets the streak')
+assert.equal(viaSession.health.verdict, 'ok', 'a success brings the card back to ok')
+
+// ---- proc_find：只回卡名 + 触发 + 锚点 ----
+const found = []
+const findCtx = { tools: { register: definition => { found.push(definition); return () => {} } } }
+assert.equal(typeof registerFindTool(findCtx), 'function', 'proc_find must return an unregister function')
+const findTool = found.find(entry => entry.name === 'proc_find')
+assert.ok(findTool, 'proc_find must register')
+assert.ok(findTool.description.length > 20, 'proc_find needs a description')
+
+const hit = await findTool.execute({ keyword: 'sample-anchor', projectPath: tempProject }, {})
+assert.equal(hit.total, 1, 'the sample card must be found by its anchor')
+assert.equal(hit.cards[0].card, '工具-样例')
+assert.ok(!('content' in hit.cards[0]), 'proc_find must not return the card body')
+
+const miss = await findTool.execute({ keyword: 'zzz-nothing-here', projectPath: tempProject }, {})
+assert.equal(miss.total, 0)
+assert.ok(miss.hint.includes('没覆盖'), 'a miss must tell the agent the library does not cover it')
+
+await assert.rejects(findTool.execute({ keyword: '' }, {}), /keyword/, 'an empty keyword must be rejected')
+
+console.log('ok   procedures sub-plugin registers one fixed section and five commands plus proc_report')
