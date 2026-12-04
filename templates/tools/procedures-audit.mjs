@@ -23,7 +23,7 @@ const MAX_BYTES = Number(arg('--max-bytes', 3072));
 const STALE_DAYS = Number(arg('--stale-days', 90));
 const DIR = path.resolve(arg('--dir', path.join(process.cwd(), 'procedures')));
 // 这些文件不是卡
-const META = new Set(['README.md', 'INDEX.md', 'INDEX.template.md', '_模板.md', '_inbox.md', '_layers.md', 'PROJECT.md']);
+const META = new Set(['README.md', 'INDEX.md', 'INDEX.template.md', '_模板.md', '_inbox.md', '_layers.md', 'PROJECT.md', 'CLASSIFY.md', 'card-template.md']);
 
 if (!fs.existsSync(DIR)) {
   console.error(`找不到卡库目录：${DIR}\n用 --dir 指定，或先 cd 到含 procedures/ 的工作区。`);
@@ -35,7 +35,7 @@ const daysBetween = (a, b) => Math.floor(Math.abs(today - a) / 86400000);
 
 // ── 收集卡 ────────────────────────────────────────────────────────────────
 const cards = fs.readdirSync(DIR, { withFileTypes: true })
-  .filter(e => e.isFile() && e.name.endsWith('.md') && !META.has(e.name))
+  .filter(e => e.isFile() && e.name.endsWith('.md') && !META.has(e.name) && !/-(template|模板)\.md$/.test(e.name))
   .map(e => {
     const full = path.join(DIR, e.name);
     const text = fs.readFileSync(full, 'utf8');
@@ -99,6 +99,7 @@ for (const c of cards) {
       if (fuzzy) continue;
       // 外部来源（别人的包 / 上游）不算本库断链
       if (/外部包|对方包|上游|非本库|来源[:：]/.test(lineAt(m.index))) continue;
+      if (/[*?<>{}[\]$`]/.test(ref)) continue;            // 通配 / 占位符 / 变量，不是卡名
       if (!/^[A-Za-z0-9_\-]+$/.test(ref)) P0.push({ card: c.stem, kind: '断链', detail: `引用了不存在的卡「${ref}」` });
     }
   }
@@ -114,6 +115,7 @@ for (const c of cards) {
     let p = m[1].replace(/[.,;:]+$/, '').trim();
     if (p.length < 6 || seen.has(p)) continue;
     if (/[<>$%{}]/.test(p)) continue;                    // 占位符 / 变量
+    if (/[\\/]path[\\/]to[\\/]/i.test(p)) continue;      // 文档示例路径，不是真实对象
     if (!p.includes('\\')) continue;                     // 只有盘符
     seen.add(p);
     let ok = false;
@@ -126,7 +128,7 @@ for (const c of cards) {
 for (const c of cards) {
   const line = (c.text.match(/^>\s*\*\*触发\*\*[:：]\s*(.+)$/m) || [])[1] || '';
   if (!line) continue;
-  const n = line.split(/\s*[/／；;]\s*/).filter(s => s.trim()).length;
+  const n = line.split(/\s*[、/／；;，,]\s*/).filter(s => s.trim()).length;
   if (n <= 1) P1.push({ card: c.stem, kind: '触发词单一', detail: '只有 1 个现象说法，换个词就静默不命中；建议补 2-3 个同义说法' });
 }
 
