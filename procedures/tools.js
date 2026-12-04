@@ -1,6 +1,6 @@
 import path from 'node:path'
 import os from 'node:os'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -283,6 +283,138 @@ export function registerReportTool(ctx) {
     return null
   }
   return typeof off === 'function' ? off : null
+}
+
+// ---- 待整理（_inbox.md）----
+// 记一行 / 列一遍走工具：模型不用自己找插入位置，也不会把格式写坏。
+
+const INBOX_HEADING = '## 待整理'
+const INBOX_SEED = [
+  '# procedures · inbox',
+  '> **收尾时只看这里**：有够格的（复发的 / 代价大的）→ 照 `card-template.md` 整理成正式卡并删掉那一行；只是小意外 → 留着下次。',
+  '',
+  INBOX_HEADING,
+  '',
+].join('\n')
+
+function inboxFile(ctx, exec, explicit) {
+  return path.join(reportDir(ctx, exec, explicit), '.dsh', 'dsh-heipm', 'procedures', '_inbox.md')
+}
+
+/** 只认 `## 待整理` 段里的 `- ` 行；遇到下一个 `##` 就停。 */
+function parseInbox(text) {
+  const lines = String(text || '').split(/\r?\n/)
+  const start = lines.findIndex(line => line.trim() === INBOX_HEADING)
+  if (start < 0) return { lines, start: -1, items: [] }
+  const items = []
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^##\s/.test(lines[index])) break
+    if (/^\s*-\s+/.test(lines[index])) items.push({ line: index + 1, text: lines[index].trim() })
+  }
+  return { lines, start, items }
+}
+
+/** 三个工具共用同一套注册容错：拿不到 tools 服务就返回 null，不抛。 */
+function registerToolSafely(ctx, tool, label) {
+  if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
+  let off = null
+  try {
+    off = ctx.tools.register(tool)
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error)
+    try { ctx.logger?.warn?.('dsh-heipm: ' + label + ' registration failed: ' + message) } catch {}
+    try {
+      const dir = path.join(os.homedir(), '.dsh', 'dsh-heipm')
+      mkdirSync(dir, { recursive: true })
+      appendFileSync(path.join(dir, 'boot.log'), new Date().toISOString() + ' [register-failed] ' + label + ': ' + message + '\n')
+    } catch {}
+    return null
+  }
+  return typeof off === 'function' ? off : null
+}
+
+const INBOX_ADD_SCHEMA = {
+  type: 'object',
+  properties: {
+    note: { type: 'string', description: '一行笔记：现象 + 一句话解法（不用带日期、不用带「- 」前缀）' },
+    date: { type: 'string', description: '日期 YYYY-MM-DD，缺省今天' },
+    projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
+  },
+  required: ['note'],
+  additionalProperties: false,
+}
+
+const INBOX_LIST_SCHEMA = {
+  type: 'object',
+  properties: {
+    projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
+  },
+  additionalProperties: false,
+}
+
+const INBOX_ADD_OUTPUT = {
+  type: 'object',
+  properties: {
+    ok: { type: 'boolean' },
+    duplicate: { type: 'boolean' },
+    path: { type: 'string' },
+    line: { type: 'number' },
+    text: { type: 'string' },
+  },
+}
+
+const INBOX_LIST_OUTPUT = {
+  type: 'object',
+  properties: {
+    total: { type: 'number' },
+    path: { type: 'string' },
+    items: { type: 'array', items: { type: 'object' } },
+  },
+}
+
+export function registerInboxAddTool(ctx) {
+  const tool = {
+    name: 'proc_inbox_add',
+    description: 'Append one line to the procedures inbox (_inbox.md, section "## 待整理"). Call it the moment you hit a pitfall — before the memory fades. Idempotent: the same note twice does not duplicate.',
+    parameters: INBOX_ADD_SCHEMA,
+    output: { schema: INBOX_ADD_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    async execute(args, exec) {
+      const note = String(args.note || '').replace(/^\s*-\s*/, '').replace(/\s+/g, ' ').trim()
+      if (!note) throw new Error('proc_inbox_add 需要 note（一行笔记）')
+      const date = String(args.date || '').trim() || new Date().toISOString().slice(0, 10)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date 必须是 YYYY-MM-DD')
+      const file = inboxFile(ctx, exec, args.projectPath)
+      mkdirSync(path.dirname(file), { recursive: true })
+      const content = existsSync(file) ? readFileSync(file, 'utf8') : INBOX_SEED
+      const parsed = parseInbox(content)
+      if (parsed.start < 0) throw new Error('inbox 缺少「' + INBOX_HEADING + '」标题，先手动补一行')
+      const duplicated = parsed.items.find(item => item.text.replace(/^-\s*\[\d{4}-\d{2}-\d{2}\]\s*/, '').trim() === note)
+      if (duplicated) return { ok: true, duplicate: true, path: file, line: duplicated.line, text: duplicated.text }
+      const entry = '- [' + date + '] ' + note
+      const lines = parsed.lines
+      const at = parsed.items.length ? parsed.items[parsed.items.length - 1].line : parsed.start + 1
+      lines.splice(at, 0, entry)
+      writeFileSync(file, lines.join('\n'), 'utf8')
+      return { ok: true, duplicate: false, path: file, line: at + 1, text: entry }
+    },
+  }
+  return registerToolSafely(ctx, tool, 'proc_inbox_add')
+}
+
+export function registerInboxListTool(ctx) {
+  const tool = {
+    name: 'proc_inbox_list',
+    description: 'List pending pitfall notes from the procedures inbox (_inbox.md, section "## 待整理") with their real file line numbers.',
+    parameters: INBOX_LIST_SCHEMA,
+    output: { schema: INBOX_LIST_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    async execute(args, exec) {
+      const file = inboxFile(ctx, exec, args.projectPath)
+      if (!existsSync(file)) return { total: 0, path: file, items: [] }
+      const parsed = parseInbox(readFileSync(file, 'utf8'))
+      return { total: parsed.items.length, path: file, items: parsed.items }
+    },
+  }
+  return registerToolSafely(ctx, tool, 'proc_inbox_list')
 }
 
 // ---- 卡片检索（proc_find） ----

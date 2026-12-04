@@ -10,7 +10,7 @@ import {
   addRequirement, addItem, removeNode, renameNode, getRevision,
 } from './quest-store.js'
 import { registerQuestTools } from './quest-tools.js'
-import { registerFindTool, registerReportTool } from './procedures/tools.js'
+import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerReportTool } from './procedures/tools.js'
 
 const ROUTE = '/dsh-heipm/api'
 /* 主题存在用户目录而不是某个项目里：插件只有一个外观，跟着人走。 */
@@ -121,7 +121,7 @@ function mountProcedureTools(ctx) {
         trace('mount: sync wanted=' + wanted + ' mounted=' + Boolean(dispose))
       }
       if (wanted && !dispose) {
-        const offs = [registerReportTool(toolsCtx), registerFindTool(toolsCtx)]
+        const offs = [registerReportTool(toolsCtx), registerFindTool(toolsCtx), registerInboxAddTool(toolsCtx), registerInboxListTool(toolsCtx)]
           .filter(off => typeof off === 'function')
         trace('mount: tools mounted=' + offs.length)
         if (offs.length) {

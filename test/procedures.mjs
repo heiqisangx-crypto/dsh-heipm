@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { apply, inject, name } from '../procedures/index.js'
-import { registerCommands, registerFindTool, registerReportTool } from '../procedures/tools.js'
+import { registerCommands, registerFindTool, registerInboxAddTool, registerInboxListTool, registerReportTool } from '../procedures/tools.js'
 
 const sections = []
 const registered = []
 const provided = []
+const skills = []
 const ctx = {
   provide: (name, value) => { provided.push({ name, value }); return () => {} },
   systemPrompt: { section: section => { sections.push(section); return () => {} } },
   commands: { register: definition => { registered.push(definition); return () => {} } },
+  skills: { register: skill => { skills.push(skill); return () => {} } },
 }
 
 apply(ctx)
 
 assert.equal(name, 'heipm-procedures')
-assert.deepEqual(inject, ['systemPrompt', 'commands'])
+assert.deepEqual(inject, ['systemPrompt', 'commands', 'skills'])
 assert.deepEqual(provided.map(entry => entry.name), ['heipmProcedures'])
 assert.equal(provided[0].value.section, 'heipm:procedures')
 assert.equal(sections.length, 1)
@@ -27,10 +29,17 @@ assert.equal(section.name, 'heipm:procedures')
 assert.equal(section.order, 9000)
 assert.equal(section.interpolate, false)
 assert.equal(section.complete, undefined)
-for (const phrase of ['冷启动（每个任务都做）', '定向搜', '锚点', '_inbox.md', '一张卡写四条', 'procedures-tools']) {
+for (const phrase of ['冷启动（每一轮用户消息开工前都做', '换话题 = 新的一轮 = 重新查一次', '定向搜', '锚点', '_inbox.md', 'procedures-writing', 'proc_inbox_add', '检索：proc_find', '未做', '命中后按本轮情况决定读不读', '与「只写表不调工具」同罪', '每次请求都强制注入', '同一个引用块', '> | 经验卡 | 结果 | 改进 |', '横向分割线', '不许有 `undefined` 字段']) {
   assert.ok(section.text.includes(phrase), `missing phrase: ${phrase}`)
 }
+assert.ok(!section.text.includes('不许搬原文'), 'rule 2 stays deleted: four sessions showed no correlation with behaviour')
 assert.ok(!section.text.includes('任务清单'), 'task list belongs to the quest-list sub-plugin, not here')
+
+assert.equal(skills.length, 1, 'exactly one skill registered')
+assert.equal(skills[0].name, 'procedures-writing')
+assert.ok(skills[0].description && skills[0].description.length > 10, 'skill needs a description')
+assert.ok(skills[0].content.includes('一张卡写四条'), 'skill carries card-writing rules')
+assert.ok(skills[0].content.includes('首发步数'), 'skill carries baseline-steps rule')
 
 assert.deepEqual(registered.map(entry => entry.name), ['proc-audit', 'proc-review', 'proc-scan', 'proc-stats', 'proc-probe'])
 
@@ -140,6 +149,38 @@ await assert.rejects(
   /result/,
   'an invalid result must be rejected',
 )
+
+// ---- inbox 工具：记一行 / 列一遍 ----
+const inboxRegistered = []
+const inboxCtx = { tools: { register: definition => { inboxRegistered.push(definition); return () => {} } } }
+assert.equal(typeof registerInboxAddTool(inboxCtx), 'function', 'proc_inbox_add must register')
+assert.equal(typeof registerInboxListTool(inboxCtx), 'function', 'proc_inbox_list must register')
+const addTool = inboxRegistered.find(entry => entry.name === 'proc_inbox_add')
+const listTool = inboxRegistered.find(entry => entry.name === 'proc_inbox_list')
+assert.ok(addTool && listTool, 'both inbox tools must register')
+
+const firstAdd = await addTool.execute({ note: '改了不生效 → 先看有没有重启', projectPath: tempProject }, {})
+assert.equal(firstAdd.ok, true)
+assert.equal(firstAdd.duplicate, false)
+const inboxPath = path.join(tempCards, '_inbox.md')
+assert.ok(existsSync(inboxPath), 'proc_inbox_add must create _inbox.md')
+assert.ok(readFileSync(inboxPath, 'utf8').includes('## 待整理'), 'seed must carry the heading')
+
+const secondAdd = await addTool.execute({ note: '改了不生效 → 先看有没有重启', projectPath: tempProject }, {})
+assert.equal(secondAdd.duplicate, true, 'same note twice must not duplicate')
+assert.equal(secondAdd.line, firstAdd.line)
+
+const datedAdd = await addTool.execute({ note: '第二条', date: '2026-01-02', projectPath: tempProject }, {})
+assert.equal(datedAdd.duplicate, false)
+assert.ok(datedAdd.text.includes('[2026-01-02]'), 'explicit date must be used')
+
+const listed = await listTool.execute({ projectPath: tempProject }, {})
+assert.equal(listed.total, 2)
+assert.ok(listed.items[0].text.includes('改了不生效'), 'newest stays after the older note')
+assert.equal(listed.items[1].line, datedAdd.line, 'list must report real file line numbers')
+
+await assert.rejects(addTool.execute({ note: '   ' }, {}), /note/, 'empty note must be rejected')
+await assert.rejects(addTool.execute({ note: 'x', date: '2026/01/02', projectPath: tempProject }, {}), /YYYY-MM-DD/, 'bad date must be rejected')
 
 const fail1 = await reportTool.execute({ card: '工具-样例', result: 'fail', reason: '锚点对不上', projectPath: tempProject }, {})
 assert.equal(fail1.health.streak, 1)

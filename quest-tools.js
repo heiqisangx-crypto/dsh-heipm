@@ -12,6 +12,35 @@ const READ_SCHEMA = {
       type: 'string',
       description: 'Absolute path of the project whose task list to read; defaults to the current session working directory.',
     },
+    mode: {
+      type: 'string',
+      enum: ['summary', 'requirement', 'full', 'pending'],
+      description: 'summary (default) returns requirement-level overview only; pending returns every unfinished leaf across all requirements (flat list, paged); requirement returns one requirement subtree (pending leaves only unless includeDone); full returns everything (can be 100k+ chars, use only when truly needed).',
+    },
+    requirementId: {
+      type: 'string',
+      description: 'Required when mode=requirement: the requirement id (e.g. r84).',
+    },
+    withEvidence: {
+      type: 'boolean',
+      description: 'Include full evidence text; defaults to false to keep the payload small.',
+    },
+    includeDone: {
+      type: 'boolean',
+      description: 'Include finished items; defaults to false — done requirements and done leaf tasks are both skipped.',
+    },
+    leafOnly: {
+      type: 'boolean',
+      description: 'Return only leaf tasks instead of the nested tree; defaults to true to keep the payload small.',
+    },
+    limit: {
+      type: 'number',
+      description: 'Max leaf tasks per page (default 60, max 100). Pair it with offset to page through a big requirement.',
+    },
+    offset: {
+      type: 'number',
+      description: 'Leaf offset for paging; defaults to 0. Use page.nextOffset from the previous call.',
+    },
   },
   additionalProperties: false,
 }
@@ -61,7 +90,11 @@ const WRITE_SCHEMA = {
 const READ_OUTPUT = {
   type: 'object',
   properties: {
+    mode: { type: 'string' },
     requirements: { type: 'array', items: { type: 'object' } },
+    requirement: { type: 'object' },
+    omitted: { type: 'number' },
+    notice: { type: 'string' },
     counts: { type: 'object' },
     revision: { type: 'number' },
   },
@@ -76,45 +109,204 @@ const WRITE_OUTPUT = {
 }
 
 function textResult(value) {
-  return { type: 'text', text: JSON.stringify(value, null, 2) }
+  // 紧凑输出：模型读紧凑 JSON 无压力，2 空格缩进会让体积翻 1.5 倍。
+  return { type: 'text', text: JSON.stringify(value) }
 }
 
-function describeTree(tree) {
-  // 子任务可能有多层：递归带上 children，空数组不输出保持体积。
-  const toItem = item => {
-    const out = {
-      id: item.id,
-      title: item.title,
-      state: item.state,
-      evidence: item.evidence,
-      progress: item.nested ? `${item.doneLeaves}/${item.leaves}` : null,
+/** 子任务可能有多层：递归带上 children，空数组不输出保持体积。 */
+function toItem(item, withEvidence) {
+  const out = { id: item.id, title: item.title, state: item.state }
+  if (withEvidence && item.evidence) out.evidence = item.evidence
+  if (item.nested) out.progress = item.doneLeaves + '/' + item.leaves
+  if (item.children && item.children.length) out.children = item.children.map(child => toItem(child, withEvidence))
+  return out
+}
+
+/** 需求级只给进度，不给 item：95 条需求从十万字符压到一万五。 */
+function countLeaves(items) {
+  let leaves = 0
+  let done = 0
+  const walk = nodes => {
+    for (const node of nodes || []) {
+      const children = node.children || []
+      if (!children.length) {
+        leaves += 1
+        if (node.state === 'done') done += 1
+      } else {
+        walk(children)
+      }
     }
-    if (item.children && item.children.length) out.children = item.children.map(toItem)
-    return out
+  }
+  walk(items)
+  return { leaves, done }
+}
+
+/** 拍平所有叶子；默认跳过已完成的（历史数据，翻页也没人看）。 */
+function collectLeaves(items, includeDone) {
+  const leaves = []
+  let hiddenDone = 0
+  const walk = nodes => {
+    for (const node of nodes || []) {
+      const children = node.children || []
+      if (!children.length) {
+        if (!includeDone && node.state === 'done') hiddenDone += 1
+        else leaves.push(node)
+      } else {
+        walk(children)
+      }
+    }
+  }
+  walk(items)
+  return { leaves, hiddenDone }
+}
+
+/** 只取叶子并分页：一条大需求（r41 有 116 个子任务）也能压到可控体积，且能翻页取全。 */
+function flattenLeaves(items, limit, offset, includeDone) {
+  const { leaves, hiddenDone } = collectLeaves(items, includeDone)
+  return {
+    shown: leaves.slice(offset, offset + limit),
+    total: leaves.length,
+    hiddenDone,
+  }
+}
+
+function describeRequirement(req, options) {
+  const progress = countLeaves(req.items)
+  const out = { id: req.id, seq: req.seq, title: req.title, state: req.state, leaves: progress.leaves, done: progress.done }
+  if (!options.withItems) return out
+  if (options.leafOnly) {
+    const { shown, total, hiddenDone } = flattenLeaves(req.items, options.limit, options.offset, options.includeDone)
+    out.items = shown.map(item => {
+      const leaf = { id: item.id, title: item.title, state: item.state }
+      if (options.withEvidence && item.evidence) leaf.evidence = item.evidence
+      return leaf
+    })
+    const returned = shown.length
+    const nextOffset = options.offset + returned
+    out.page = {
+      offset: options.offset,
+      limit: options.limit,
+      total,
+      returned,
+      remaining: Math.max(0, total - nextOffset),
+      nextOffset: nextOffset < total ? nextOffset : null,
+      // 被过滤掉的已完成叶子数：不报就成了静默丢数据。
+      hiddenDone,
+    }
+  } else {
+    out.items = req.items.map(item => toItem(item, options.withEvidence))
+  }
+  return out
+}
+
+const SUMMARY_NOTICE_BYTES = 30000
+
+function describeTree(tree, mode, requirementId, options) {
+  const requirements = tree.requirements || []
+  if (mode === 'requirement') {
+    const req = requirements.find(entry => entry.id === requirementId)
+    if (!req) throw new Error('没有这个需求：' + requirementId + '（先用 quest_read() 的 summary 看 id）')
+    return {
+      revision: tree.revision,
+      counts: tree.counts,
+      mode,
+      requirement: describeRequirement(req, { ...options, withItems: true }),
+    }
+  }
+  const visible = requirements.filter(req => options.includeDone || req.state !== 'done')
+  if (mode === 'pending') {
+    // 全项目未完成叶子：省得调用方逐个需求读、再自己拍平拼一遍。
+    const all = []
+    let hiddenDone = 0
+    for (const req of visible) {
+      const flat = collectLeaves(req.items, options.includeDone)
+      hiddenDone += flat.hiddenDone
+      for (const leaf of flat.leaves) {
+        all.push({ req: req.id, id: leaf.id, title: leaf.title, state: leaf.state })
+      }
+    }
+    const shown = all.slice(options.offset, options.offset + options.limit)
+    const nextOffset = options.offset + shown.length
+    return {
+      revision: tree.revision,
+      counts: tree.counts,
+      mode: 'pending',
+      leaves: all.length,
+      page: {
+        offset: options.offset,
+        limit: options.limit,
+        total: all.length,
+        returned: shown.length,
+        remaining: Math.max(0, all.length - nextOffset),
+        nextOffset: nextOffset < all.length ? nextOffset : null,
+        hiddenDone,
+      },
+      items: shown,
+    }
+  }
+  const listMeta = {
+    requirementsTotal: requirements.length,
+    requirementsShown: visible.length,
+    doneHidden: requirements.length - visible.length,
+  }
+  if (mode === 'full') {
+    return {
+      revision: tree.revision,
+      counts: tree.counts,
+      mode,
+      ...listMeta,
+      requirements: visible.map(req => describeRequirement(req, { ...options, withItems: true })),
+    }
   }
   return {
     revision: tree.revision,
     counts: tree.counts,
-    requirements: tree.requirements.map(req => ({
-      id: req.id,
-      seq: req.seq,
-      title: req.title,
-      state: req.state,
-      items: req.items.map(toItem),
-    })),
+    mode: 'summary',
+    ...listMeta,
+    requirements: visible
+      .map(req => describeRequirement(req, { withItems: false })),
   }
+}
+
+/** 超阈值就加一句提示：别让一次查询把上下文吃掉。 */
+function withSizeNotice(value) {
+  // 与实际输出同口径：render 现在是紧凑 JSON。
+  const size = JSON.stringify(value).length
+  if (size > SUMMARY_NOTICE_BYTES) {
+    value.notice = '本次返回 ' + size + ' 字符，偏大：改用 leafOnly=true / 更小的 limit，或只看未完成需求（includeDone=false）'
+  }
+  return value
 }
 
 export function readQuestTool(getDb) {
   return {
     name: 'quest_read',
-    description: 'Read the project task list: requirements, their tasks, states, evidence and counts. '
-      + 'Use it before writing so you have the ids.',
+    description: 'Read the project task list. Default mode=summary returns requirement-level overview only (small); '
+      + 'pass mode=requirement + requirementId to get one subtree with item ids; mode=full returns everything (large).',
     parameters: READ_SCHEMA,
     output: { schema: READ_OUTPUT, render: (args, value) => [textResult(value)] },
     async execute(args, exec) {
       const db = await getDb(args.projectPath, exec)
-      return describeTree(readTree(db))
+      const mode = ['summary', 'requirement', 'full', 'pending'].includes(args.mode) ? args.mode : 'summary'
+      const requirementId = String(args.requirementId || '').trim()
+      if (mode === 'requirement' && !requirementId) throw new Error('mode=requirement 需要 requirementId')
+      const requestedLimit = Number(args.limit)
+      const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(100, Math.floor(requestedLimit))) : 60
+      const requestedOffset = Number(args.offset)
+      const offset = Number.isFinite(requestedOffset) ? Math.max(0, Math.floor(requestedOffset)) : 0
+      const options = {
+        withEvidence: args.withEvidence === true,
+        includeDone: args.includeDone === true,
+        leafOnly: args.leafOnly !== false,
+        limit,
+        offset,
+      }
+      const result = withSizeNotice(describeTree(readTree(db), mode, requirementId, options))
+      // 传了超过上限的 limit：明确告知已压回，别让调用方以为拿到了全量。
+      if (Number.isFinite(requestedLimit) && requestedLimit > limit) {
+        result.notice = (result.notice ? result.notice + '；' : '') + 'limit 上限 100，本次已按 ' + limit + ' 返回；要全部请用 offset 翻页'
+      }
+      return result
     },
   }
 }

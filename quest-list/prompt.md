@@ -3,7 +3,7 @@
 - **位置** 存在项目下的 `.dsh/dsh-heipm/quest.db`（SQLite），**不要读写任何 Markdown 清单文件**；细节见 skill `quest-list`。
 - **两个工具** `quest_read` 读需求树，`quest_write` 写（op：add_req / add_item / set_state / set_evidence；remove 归面板）。
 - **先读再写** 写之前先 `quest_read`，id 只有读出来才知道。
-- **按需读取** 不全量读；回顾旧需求先 `quest_read`，必要时才 grep。
+- **按需读取** `quest_read()` 默认 `mode=summary`，只回**未完成**需求概况（done 自动跳过，要全量传 `includeDone: true`；返回带 `requirementsTotal / requirementsShown / doneHidden` 计数）；要**一次性**看全项目还剩哪些活，用 `quest_read({ mode: 'pending' })`——扁平叶子列表，每条带 `req` 归属，别自己逐个需求读再拍平；要看某条子任务用 `quest_read({ mode: 'requirement', requirementId: 'r84' })`，默认只回**未完成**叶子（已完成的历史叶子自动跳过，要全量传 `includeDone: true`）、每页 60 条（上限 100）—— `page` 里有 `total / returned / remaining / nextOffset / hiddenDone`，要取全就按 `nextOffset` 翻页；`mode: 'full'` 会吐十万字符，没有明确需要别用。
 - **确定为新需求** 只有用户明确新需求规格，才新建需求条目。
 - **状态流转（必须，不许跳步）** 开工前置 `running`；做完写 `evidence` 再置 `awaiting`；**只有用户验收后**才置 `done`。不许留 `open`，也不许自行判定完成。
 - **证据门槛** `awaiting` 必须带 `evidence`，写成三列表格：用户每一次回答 / 日期 / 耗时；一行一轮，行数就是改了几次。自动验证全绿的过程与结果不要写。
