@@ -21,6 +21,7 @@ const arg = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] :
 const JSON_OUT = argv.includes('--json');
 const MAX_BYTES = Number(arg('--max-bytes', 3072));
 const STALE_DAYS = Number(arg('--stale-days', 90));
+const INBOX_MAX = Number(arg('--inbox-max', 30));
 const DIR = path.resolve(arg('--dir', path.join(process.cwd(), 'procedures')));
 // 这些文件不是卡
 const META = new Set(['README.md', 'INDEX.md', 'INDEX.template.md', '_模板.md', '_inbox.md', '_layers.md', 'PROJECT.md', 'CLASSIFY.md', 'card-template.md']);
@@ -121,6 +122,17 @@ for (const c of cards) {
     let ok = false;
     try { ok = fs.existsSync(p); } catch { ok = false; }
     if (!ok) P1.push({ card: c.stem, kind: '对象可能已消失', detail: p });
+  }
+}
+
+// ── 5b. 待整理积压：_inbox.md 条目超过上限 ─────────────────────────────────
+// 只数「- [日期] …」或「- 日期 …」形式的条目；这些该整理成卡，留着每次读全文都在烧上下文。
+{
+  const inboxPath = path.join(DIR, '_inbox.md');
+  if (fs.existsSync(inboxPath)) {
+    const pending = fs.readFileSync(inboxPath, 'utf8').split('\n')
+      .filter(l => /^-\s*(\[\d{4}-\d{2}-\d{2}\]|\d{4}-\d{2}-\d{2})/.test(l.trim())).length;
+    if (pending > INBOX_MAX) P1.push({ card: '_inbox.md', kind: '待整理积压', detail: pending + ' 条 > 上限 ' + INBOX_MAX + ' —— 该整理成卡；留着每次读全文都在烧上下文' });
   }
 }
 

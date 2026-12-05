@@ -179,6 +179,15 @@ assert.equal(listed.total, 2)
 assert.ok(listed.items[0].text.includes('改了不生效'), 'newest stays after the older note')
 assert.equal(listed.items[1].line, datedAdd.line, 'list must report real file line numbers')
 
+// 积压提示：未超限不提，超限必须带 hint
+assert.equal(datedAdd.pending, 2, 'add must report pending count')
+assert.equal(datedAdd.hint, undefined, 'no hint while under the limit')
+for (let i = 0; i < 30; i++) await addTool.execute({ note: '灌水 ' + i, projectPath: tempProject }, {})
+const overAdd = await addTool.execute({ note: '超限之后的一条', projectPath: tempProject }, {})
+assert.equal(overAdd.ok, true, 'over the limit must still be written, never rejected')
+assert.ok(overAdd.pending > 30, 'pending must exceed the limit')
+assert.ok(typeof overAdd.hint === 'string' && overAdd.hint.includes('上限'), 'over-limit add must carry a hint')
+
 await assert.rejects(addTool.execute({ note: '   ' }, {}), /note/, 'empty note must be rejected')
 await assert.rejects(addTool.execute({ note: 'x', date: '2026/01/02', projectPath: tempProject }, {}), /YYYY-MM-DD/, 'bad date must be rejected')
 

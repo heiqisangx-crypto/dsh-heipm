@@ -333,10 +333,13 @@ function registerToolSafely(ctx, tool, label) {
   return typeof off === 'function' ? off : null
 }
 
+// 待整理条目上限：超过就在返回里提示，但不拒收（拒收会逼 agent 绕开工具手写 md）
+const INBOX_MAX = 30
+
 const INBOX_ADD_SCHEMA = {
   type: 'object',
   properties: {
-    note: { type: 'string', description: '一行笔记：现象 + 一句话解法（不用带日期、不用带「- 」前缀）' },
+    note: { type: 'string', description: '一行笔记：现象 → 一句话解法；不用带日期、不用带「- 」前缀；尽量 ≤80 字，命令和关键值保留原样。一次写到位，别先随手记再回头重写。' },
     date: { type: 'string', description: '日期 YYYY-MM-DD，缺省今天' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
   },
@@ -360,6 +363,8 @@ const INBOX_ADD_OUTPUT = {
     path: { type: 'string' },
     line: { type: 'number' },
     text: { type: 'string' },
+    pending: { type: 'number' },
+    hint: { type: 'string' },
   },
 }
 
@@ -389,13 +394,18 @@ export function registerInboxAddTool(ctx) {
       const parsed = parseInbox(content)
       if (parsed.start < 0) throw new Error('inbox 缺少「' + INBOX_HEADING + '」标题，先手动补一行')
       const duplicated = parsed.items.find(item => item.text.replace(/^-\s*\[\d{4}-\d{2}-\d{2}\]\s*/, '').trim() === note)
-      if (duplicated) return { ok: true, duplicate: true, path: file, line: duplicated.line, text: duplicated.text }
+      if (duplicated) return { ok: true, duplicate: true, path: file, line: duplicated.line, text: duplicated.text, pending: parsed.items.length }
       const entry = '- [' + date + '] ' + note
       const lines = parsed.lines
       const at = parsed.items.length ? parsed.items[parsed.items.length - 1].line : parsed.start + 1
       lines.splice(at, 0, entry)
       writeFileSync(file, lines.join('\n'), 'utf8')
-      return { ok: true, duplicate: false, path: file, line: at + 1, text: entry }
+      const pending = parsed.items.length + 1
+      const result = { ok: true, duplicate: false, path: file, line: at + 1, text: entry, pending }
+      if (pending > INBOX_MAX) {
+        result.hint = '待整理已 ' + pending + ' 条（上限 ' + INBOX_MAX + '）：先把其中几条整理成经验卡、删掉对应行，再继续记。'
+      }
+      return result
     },
   }
   return registerToolSafely(ctx, tool, 'proc_inbox_add')

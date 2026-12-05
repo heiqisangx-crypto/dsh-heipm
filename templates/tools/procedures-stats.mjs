@@ -128,6 +128,7 @@ function usableToken(token) {
   return true;
 }
 
+
 // 跨卡高频词没有辨识度（比如 files / disabled），按卡库内出现比例剔除。
 function discriminative(cards, maxShare = 0.2) {
   const df = new Map();
@@ -509,7 +510,8 @@ const summary = {
   workspace: WORKSPACE,
   scanned, turns: turnsSeen, calls: callsSeen, failedFiles,
   thresholds: { staleDays: STALE_DAYS, minSteps: MIN_STEPS, penalty: PENALTY },
-  totals: { ...totals, retrievalRate: rate(totals.matched, totals.eligible), openRate: rate(totals.opened, totals.matched), successRate: rate(totals.success, totals.opened) },
+  // 成功率只算「有明确判定的」：分子分母同源（events 或启发式），避免 success/opened 跨口径算出 >100%
+  totals: { ...totals, retrievalRate: rate(totals.matched, totals.eligible), openRate: rate(totals.opened, totals.matched), successRate: rate(totals.success, totals.success + totals.fail + totals.worse) },
   cards: cards.map(c => ({
     card: c.stem, title: c.title, freshnessDays: c.freshness, stale: c.stale,
     eligible: c.eligible, matched: c.matched, opened: c.opened, success: c.success, fail: c.fail, worse: c.worse || 0,
