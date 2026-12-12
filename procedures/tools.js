@@ -228,6 +228,10 @@ const REPORT_OUTPUT = {
     result: { type: 'string' },
     health: { type: 'object' },
     hint: { type: 'string' },
+    baseline: { type: 'number' },
+    actual: { type: 'number' },
+    delta: { type: 'number' },
+    baselineUpdated: { type: 'object' },
   },
 }
 
@@ -252,6 +256,15 @@ export function registerReportTool(ctx) {
       if (!existsSync(dir) || !readdirSync(dir).some(file => file === card + '.md')) {
         throw new Error('卡库里没有这张卡：' + card + '（先建卡，或用 proc-audit 看现有卡名）')
       }
+      /* 基线 = 卡里写的首发步数；用来判断「照卡却走了远路」。 */
+      let baseline = null
+      try {
+        const text = readFileSync(path.join(dir, card + '.md'), 'utf8')
+        const hit = /^>\s*\*\*首发步数\*\*[:：]\s*(\d+)/m.exec(text)
+        if (hit) baseline = Number(hit[1])
+      } catch {}
+      const actual = Number.isFinite(Number(args.steps)) ? Number(args.steps) : null
+      const delta = baseline !== null && actual !== null ? actual - baseline : null
       const file = recordReport(dir, {
         date: new Date().toISOString().slice(0, 10),
         card,
@@ -263,11 +276,33 @@ export function registerReportTool(ctx) {
         reason,
         note: '',
       })
+      /* 成功且比基线快：直接把卡里的首发步数改掉，不指望 agent 回头动手。 */
+      let baselineUpdated = null
+      if (result === 'success' && baseline !== null && actual !== null && actual > 0 && actual < baseline) {
+        try {
+          const cardFile = path.join(dir, card + '.md')
+          const before = readFileSync(cardFile, 'utf8')
+          const after = before.replace(/^(>\s*\*\*首发步数\*\*[:：]\s*)\d+/m, '$1' + actual)
+          if (after !== before) {
+            writeFileSync(cardFile, after, 'utf8')
+            baselineUpdated = { from: baseline, to: actual }
+          }
+        } catch {}
+      }
       const health = cardHealth(file, card)
-      const hint = health.verdict === 'suspect'
+      let hint = health.verdict === 'suspect'
         ? '这张卡最近连续失败 ' + health.streak + ' 次，已标为疑似失效：下个 agent 别再照抄，先把它修好。'
         : (health.verdict === 'worse' ? '这张卡最近让问题变大过，照做前先确认前提还成立。' : '')
-      return { ok: true, card, result, health, hint }
+      if (delta !== null && baseline > 0 && actual > Math.round(baseline * 1.5)) {
+        hint = (hint ? hint + ' ' : '')
+          + '本次走了 ' + actual + ' 步，卡里基线是 ' + baseline + ' 步（多 ' + delta + '）。'
+          + '照卡却绕了远路，说明卡漏了关键一步：把多出来的那段记下来（proc_inbox_add 或直接补卡），否则下个人还会绕。'
+      }
+      if (baselineUpdated) {
+        hint = (hint ? hint + ' ' : '')
+          + '已把卡里「首发步数」从 ' + baselineUpdated.from + ' 改成 ' + baselineUpdated.to + '（这次更快），不用你再动手。'
+      }
+      return { ok: true, card, result, health, hint, baseline, actual, delta, baselineUpdated }
     },
   }
   let off = null
@@ -432,6 +467,34 @@ export function registerInboxListTool(ctx) {
 
 const CARD_SKIP = new Set(['_inbox.md', 'INDEX.template.md', 'card-template.md', 'CLASSIFY.md'])
 
+/* 取二级段落的正文：从 `## 名字` 到下一个 `##` 之前。 */
+function sectionBody(text, name) {
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex(line => new RegExp('^##\\s*' + name + '\\s*$').test(line))
+  if (start < 0) return []
+  const body = []
+  for (const line of lines.slice(start + 1)) {
+    if (/^##\s/.test(line)) break
+    body.push(line)
+  }
+  return body
+}
+
+/* 流程 / 验券只截前几行：命中时多给这一小截，比让 agent 再读全文便宜。 */
+const CARD_FLOW_MAX = 6
+const CARD_LINE_MAX = 80
+
+function shortLines(lines, limit) {
+  const out = []
+  for (const line of lines) {
+    const value = line.trim().replace(/^[-*]\s*/, '').replace(/^\d+\.\s*/, '')
+    if (!value || value.startsWith('<')) continue
+    out.push(value.length > CARD_LINE_MAX ? value.slice(0, CARD_LINE_MAX - 1) + '…' : value)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
 function parseCard(file, text) {
   const head = /^#\s+(.+)$/m.exec(text)
   const trigger = /^>\s*\*\*触发\*\*[:：]\s*(.+)$/m.exec(text)
@@ -441,6 +504,8 @@ function parseCard(file, text) {
     title: head ? head[1].trim() : file.replace(/\.md$/, ''),
     trigger: trigger ? trigger[1].trim() : '',
     anchors: anchorLine ? anchorLine[1].trim() : '',
+    flow: shortLines(sectionBody(text, '流程'), CARD_FLOW_MAX),
+    checks: shortLines(sectionBody(text, '验券'), CARD_FLOW_MAX),
   }
 }
 
@@ -465,18 +530,23 @@ export function findCards(dir, keyword, limit = 5) {
   }
   hits.sort((a, b) => b.score - a.score || a.name.length - b.name.length)
   const file = eventsFile(dir)
-  const cards = hits.slice(0, limit).map(hit => ({
-    card: hit.name,
-    trigger: hit.trigger,
-    anchors: hit.anchors,
-    verdict: cardHealth(file, hit.name).verdict,
-  }))
+  const cards = hits.slice(0, limit).map(hit => {
+    const card = { card: hit.name, trigger: hit.trigger, anchors: hit.anchors }
+    /* 有流程/验券才带字段：老卡不受影响，命中体积也不会涨。 */
+    if (hit.flow.length) card.flow = hit.flow
+    if (hit.checks.length) card.checks = hit.checks
+    card.verdict = cardHealth(file, hit.name).verdict
+    return card
+  })
+  const hasFlow = cards.some(card => Array.isArray(card.flow))
   return {
     total: hits.length,
     shown: cards.length,
     cards,
     hint: hits.length
-      ? '命中就挑一张打开照做；做完调 proc_report 记结果'
+      ? (hasFlow
+        ? '照着 flow 一步步做，checks 全过再调 proc_report 记结果'
+        : '命中就挑一张打开照做；做完调 proc_report 记结果')
       : '卡库没覆盖这个词：自己解决，收尾把新坑整理成卡',
   }
 }

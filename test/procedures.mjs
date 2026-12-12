@@ -29,7 +29,7 @@ assert.equal(section.name, 'heipm:procedures')
 assert.equal(section.order, 9000)
 assert.equal(section.interpolate, false)
 assert.equal(section.complete, undefined)
-for (const phrase of ['冷启动（每一轮用户消息开工前都做', '换话题 = 新的一轮 = 重新查一次', '定向搜', '锚点', '_inbox.md', 'procedures-writing', 'proc_inbox_add', '检索：proc_find', '未做', '命中后按本轮情况决定读不读', '与「只写表不调工具」同罪', '每次请求都强制注入', '同一个引用块', '> | 经验卡 | 结果 | 改进 |', '横向分割线', '不许有 `undefined` 字段']) {
+for (const phrase of ['冷启动（每一轮用户消息开工前都做', '换话题 = 新的一轮 = 重新查一次', '定向搜', '锚点', '_inbox.md', 'procedures-writing', 'proc_inbox_add', '检索：proc_find', '未做', '命中后按本轮情况决定读不读', '与「只写表不调工具」同罪', '每次请求都强制注入', '同一个引用块', '> | 经验卡 | 结果 | 步数（使用率）| 改进 |', '横向分割线', '不许有 `undefined` 字段']) {
   assert.ok(section.text.includes(phrase), `missing phrase: ${phrase}`)
 }
 assert.ok(!section.text.includes('不许搬原文'), 'rule 2 stays deleted: four sessions showed no correlation with behaviour')
@@ -47,7 +47,7 @@ const tempRoot = await mkdtemp(path.join(tmpdir(), 'dsh-heipm-procedures-'))
 const tempProject = path.join(tempRoot, 'project')
 const tempCards = path.join(tempProject, '.dsh', 'dsh-heipm', 'procedures')
 await mkdir(tempCards, { recursive: true })
-await writeFile(path.join(tempCards, '工具-样例.md'), '# 工具-样例\n\n> **锚点**：sample-anchor\n')
+await writeFile(path.join(tempCards, '工具-样例.md'), '# 工具-样例\n\n> **锚点**：sample-anchor\n> **首发步数**：5\n\n## 流程\n\n1. 先取样例 → 产物：sample.json\n2. 再跑校验 → 判据：`node check.mjs` 退出码 0\n\n## 验券\n\n- `node check.mjs` → 期望：退出码 0\n')
 const cardCtx = {
   get: name => (name === 'workspaceRegistry'
     ? { list: () => [{ id: 'w-temp', path: tempProject, sessionIds: ['sess-x'] }] }
@@ -204,6 +204,21 @@ assert.equal(viaSession.ok, true, 'success must clear the streak')
 assert.equal(viaSession.health.streak, 0, 'a success resets the streak')
 assert.equal(viaSession.health.verdict, 'ok', 'a success brings the card back to ok')
 
+// ---- 基线：慢了要点名，快了自动降基线 ----
+await writeFile(path.join(tempCards, '工具-基线.md'), '# 工具-基线\n\n> **首发步数**：5\n')
+const overSteps = await reportTool.execute({ card: '工具-基线', result: 'success', steps: 20, projectPath: tempProject }, {})
+assert.equal(overSteps.baseline, 5, 'baseline comes from the card header')
+assert.equal(overSteps.actual, 20)
+assert.equal(overSteps.delta, 15)
+assert.ok(overSteps.hint.includes('基线'), 'over-baseline steps must prompt an explanation')
+assert.equal(overSteps.baselineUpdated, null, 'a slower run must not touch the baseline')
+
+const fasterSteps = await reportTool.execute({ card: '工具-基线', result: 'success', steps: 3, projectPath: tempProject }, {})
+assert.deepEqual(fasterSteps.baselineUpdated, { from: 5, to: 3 }, 'a faster success lowers the baseline')
+assert.ok(fasterSteps.hint.includes('首发步数'), 'the auto-update is reported back to the caller')
+assert.ok(readFileSync(path.join(tempCards, '工具-基线.md'), 'utf8').includes('**首发步数**：3'),
+  'the card file is rewritten in place, without asking the agent')
+
 // ---- proc_find：只回卡名 + 触发 + 锚点 ----
 const found = []
 const findCtx = { tools: { register: definition => { found.push(definition); return () => {} } } }
@@ -216,6 +231,15 @@ const hit = await findTool.execute({ keyword: 'sample-anchor', projectPath: temp
 assert.equal(hit.total, 1, 'the sample card must be found by its anchor')
 assert.equal(hit.cards[0].card, '工具-样例')
 assert.ok(!('content' in hit.cards[0]), 'proc_find must not return the card body')
+assert.deepEqual(hit.cards[0].flow, ['先取样例 → 产物：sample.json', '再跑校验 → 判据：`node check.mjs` 退出码 0'],
+  'a card with a flow section hands back its steps')
+assert.deepEqual(hit.cards[0].checks, ['`node check.mjs` → 期望：退出码 0'],
+  'a card with checks hands back the machine criterion')
+assert.ok(hit.hint.includes('flow'), 'a flow hit tells the agent to follow it rather than open the card')
+
+const legacy = await findTool.execute({ keyword: '工具-基线', projectPath: tempProject }, {})
+assert.equal(legacy.cards[0].flow, undefined, 'a card without a flow section gains no empty field')
+assert.ok(!legacy.hint.includes('flow'), 'the flow hint only appears when a hit really has steps')
 
 const miss = await findTool.execute({ keyword: 'zzz-nothing-here', projectPath: tempProject }, {})
 assert.equal(miss.total, 0)

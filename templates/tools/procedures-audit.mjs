@@ -67,6 +67,11 @@ for (const c of cards) {
   if (missing.length) P0.push({ card: c.stem, kind: '结构缺必需段', detail: `缺 ${missing.join(' / ')}` });
   const missOpt = OPTIONAL.filter(([, re]) => !re.test(c.text)).map(([n]) => n);
   if (missOpt.length) P1.push({ card: c.stem, kind: '结构缺可选段', detail: `缺 ${missOpt.join(' / ')}` });
+  /* 流程与验券可整段不写；但只要写了一个，另一个就得有——半套流程比没有更容易让人猜。 */
+  const hasFlow = /^##\s*流程/m.test(c.text);
+  const hasChecks = /^##\s*验券/m.test(c.text);
+  if (hasFlow && !hasChecks) P1.push({ card: c.stem, kind: '流程无验券', detail: '写了步骤却没写机器判据，等于又回到「自己判断哪步算完」' });
+  if (hasChecks && !hasFlow) P1.push({ card: c.stem, kind: '验券无流程', detail: '有检查没步骤：谁先跑、产物交给谁没人定' });
 }
 
 // ── 2. 体积 ───────────────────────────────────────────────────────────────

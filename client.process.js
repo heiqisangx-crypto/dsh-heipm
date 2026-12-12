@@ -59,6 +59,9 @@ window.__ModuleLoader__.load({
   .hm-proc-drawer-meta{color:var(--hm-dim, #a8adb8);font-size:12px;margin-left:auto;white-space:nowrap}
   .hm-proc-drawer-close{appearance:none;background:transparent;border:0;border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:18px;height:28px;line-height:1;padding:0;width:28px}
   .hm-proc-drawer-close:hover{background:color-mix(in srgb, var(--hm-line, #94a3b8) 14%, transparent);color:var(--hm-ink, #eceef2)}
+  .hm-proc-drawer-nav{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:15px;height:26px;line-height:1;padding:0;width:26px}
+  .hm-proc-drawer-nav:hover:not([disabled]){border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
+  .hm-proc-drawer-nav[disabled]{cursor:default;opacity:.35}
   .hm-proc-drawer-follow{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:12px;height:26px;line-height:1;padding:0 9px;white-space:nowrap}
   .hm-proc-drawer-follow:hover{border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
   .hm-proc-drawer-follow[aria-pressed="true"]{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 22%, transparent);border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 60%, transparent);color:var(--hm-accent, #ff9f43)}
@@ -268,6 +271,18 @@ window.__ModuleLoader__.load({
     title.className = PROC_DRAWER_TITLE_CLASS
     const meta = doc.createElement('span')
     meta.className = PROC_DRAWER_META_CLASS
+    const prev = doc.createElement('button')
+    prev.type = 'button'
+    prev.className = 'hm-proc-drawer-nav hm-proc-drawer-prev'
+    prev.setAttribute('aria-label', '上一步')
+    prev.textContent = '‹'
+    prev.addEventListener('click', () => stepDrawerBy(doc, -1))
+    const stepNext = doc.createElement('button')
+    stepNext.type = 'button'
+    stepNext.className = 'hm-proc-drawer-nav hm-proc-drawer-next'
+    stepNext.setAttribute('aria-label', '下一步')
+    stepNext.textContent = '›'
+    stepNext.addEventListener('click', () => stepDrawerBy(doc, 1))
     const follow = doc.createElement('button')
     follow.type = 'button'
     follow.className = 'hm-proc-drawer-follow'
@@ -286,6 +301,8 @@ window.__ModuleLoader__.load({
     close.addEventListener('click', () => closeProcessDrawer(doc, 'close-button'))
     head.appendChild(title)
     head.appendChild(meta)
+    head.appendChild(prev)
+    head.appendChild(stepNext)
     head.appendChild(follow)
     head.appendChild(pin)
     head.appendChild(close)
@@ -334,6 +351,41 @@ window.__ModuleLoader__.load({
       }
       body.appendChild(clone)
     } else body.appendChild(doc.createTextNode('这一步没有可展开的正文'))
+    syncDrawerNav(doc)
+  }
+
+  /* 翻页：在抽屉里按顺序走上一步 / 下一步，不用回图标条一个个点。 */
+  function stepNavOrder(doc) {
+    return Array.from(doc.querySelectorAll('.' + PROC_STEP_CLASS))
+      .filter(button => button.getAttribute('data-hm-proc-id'))
+  }
+
+  function syncDrawerNav(doc) {
+    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
+    if (!drawer) return
+    const owner = drawer.getAttribute('data-hm-proc-owner')
+    const buttons = stepNavOrder(doc)
+    const at = buttons.findIndex(button => button.getAttribute('data-hm-proc-id') === owner)
+    const prev = drawer.querySelector('.hm-proc-drawer-prev')
+    const next = drawer.querySelector('.hm-proc-drawer-next')
+    if (prev) prev.disabled = at <= 0
+    if (next) next.disabled = at < 0 || at >= buttons.length - 1
+  }
+
+  function stepDrawerBy(doc, delta) {
+    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
+    if (!drawer || drawer.hidden) return
+    const owner = drawer.getAttribute('data-hm-proc-owner')
+    const buttons = stepNavOrder(doc)
+    const at = buttons.findIndex(button => button.getAttribute('data-hm-proc-id') === owner)
+    if (at < 0) return
+    const target = buttons[at + delta]
+    if (!target) return
+    const row = processRowByKey(doc, target.getAttribute('data-hm-proc-id'))
+    if (!row) return
+    /* 先清 owner：否则点回自己会被当成「再点一次」把抽屉关掉 */
+    drawer.removeAttribute('data-hm-proc-owner')
+    toggleProcessDetail(target, row, doc)
   }
 
   /* 抽屉是一扇独立小窗：能拖、能拉、位置和大小记住。 */
@@ -991,7 +1043,15 @@ window.__ModuleLoader__.load({
       closeProcessDrawer(doc, 'outside')
     }
     const onKeyDown = event => {
-      if (event && event.key === 'Escape') closeProcessDrawer(doc, 'escape')
+      if (!event) return
+      if (event.key === 'Escape') { closeProcessDrawer(doc, 'escape'); return }
+      /* 抽屉开着时 ←/→ 翻步，和标题栏两个按钮等价。 */
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const drawer = doc.querySelector('.' + PROC_POP_CLASS)
+        if (!drawer || drawer.hidden) return
+        event.preventDefault()
+        stepDrawerBy(doc, event.key === 'ArrowLeft' ? -1 : 1)
+      }
     }
     doc.addEventListener('mousedown', onPointerDown, true)
     doc.addEventListener('keydown', onKeyDown, true)

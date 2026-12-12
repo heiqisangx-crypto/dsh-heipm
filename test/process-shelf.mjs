@@ -157,6 +157,10 @@ truthy('pinning keeps the window through outside clicks', PROCESS_SOURCE.include
 truthy('Escape still closes a pinned window', PROCESS_SOURCE.includes("closeProcessDrawer(doc, 'escape')"))
 truthy('the follow button has a leading icon', PROCESS_SOURCE.includes('appendButtonIcon(follow, doc, FOLLOW_ICON)'))
 truthy('the pin button has a leading icon', PROCESS_SOURCE.includes('appendButtonIcon(pin, doc, PIN_ICON)'))
+truthy('prev/next buttons sit in the header', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-nav{') && PROCESS_SOURCE.includes("prev.className = 'hm-proc-drawer-nav hm-proc-drawer-prev'") && PROCESS_SOURCE.includes("stepNext.className = 'hm-proc-drawer-nav hm-proc-drawer-next'"))
+truthy('paging walks the step buttons in order', PROCESS_SOURCE.includes('function stepDrawerBy(doc, delta)') && PROCESS_SOURCE.includes('toggleProcessDetail(target, row, doc)'))
+truthy('the ends disable the matching button', PROCESS_SOURCE.includes('prev.disabled = at <= 0') && PROCESS_SOURCE.includes('next.disabled = at < 0 || at >= buttons.length - 1'))
+truthy('arrow keys page through steps', PROCESS_SOURCE.includes("event.key === 'ArrowLeft' || event.key === 'ArrowRight'"))
 truthy('the label is kept when the button text changes', PROCESS_SOURCE.includes("querySelector('.hm-proc-drawer-label')"))
 truthy('button icons are sized like the text', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-follow svg'))
 
