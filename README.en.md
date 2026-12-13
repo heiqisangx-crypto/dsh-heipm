@@ -80,22 +80,20 @@ test/                    Dependency-free tests
 
 ## Install
 
-Requires DSH `>=0.2.2-rc.1 <0.2.3-0` (see `engines.dsh`) and Node `^22.19 || >=24`.
-Current version: **`1.0.0`**. npm still serves `0.22.0`; install 1.0.0 from GitHub for now (both ways are listed below).
+Source package: **`1.1.0`**. The plugin requires DSH `>=0.2.2-rc.1 <0.3.0-0 || 0.3.0-rc.1` and Node `^22.19 || >=24`. Standalone Node installations must also meet the host's requirements.
 
-**One-line install (recommended, npm)**:
+**From npm** (the registry's `latest` may not include the fixes in this checkout):
 
 ```bash
 dsh plugin --profile desktop add dsh-heipm
 ```
 
-**From GitHub**:
+**Pin the GitHub pre-release** (supports DSH `0.3.0-rc.1`, but lacks the migration fix below):
 
 ```bash
-dsh plugin --profile desktop add https://github.com/heiqisangx-crypto/dsh-heipm
+dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-alpha1
 ```
 
-`github:heiqisangx-crypto/dsh-heipm` works too, or pin a tag: `github:heiqisangx-crypto/dsh-heipm#v1.0.0`.
 Restart DSH afterwards, then enable any sub-plugin you want via [Configuration](#configuration).
 
 To pin an exact release, download the tag archive from [Releases](https://github.com/heiqisangx-crypto/dsh-heipm/releases), unpack it, and use the local link method below.
@@ -122,7 +120,18 @@ To pin an exact release, download the tag archive from [Releases](https://github
 
    Alternatively restart DSH and let it install profile dependencies.
 
-> The package keeps `"private": true` because it is not published to npm.
+## Migrate a 0.22.0 Markdown list to SQLite
+
+The old `.dsh/dsh-heipm/任务清单.md` is **not imported automatically**. Projects already using SQLite need no migration. The `1.1.0-alpha1` migration entry point is broken. Use a checkout or package that includes this fix.
+
+Quit DSH and back up the project's `.dsh/dsh-heipm/` directory. From the plugin root (the checkout or `~/.dsh/profiles/desktop/node_modules/dsh-heipm`), pass the absolute path to the target project:
+
+```bash
+node scripts/migrate-quest.mjs "/path/to/project"
+```
+
+The script keeps the original file and imports only into an empty `quest.db`. A non-empty database or nested legacy subtasks stop the import. Review the data manually rather than deleting the database to retry.
+Look for both exit code `0` and `mismatches=0`, then reopen DSH and verify counts, titles and states. Keep the backup.
 
 ## Configuration
 
@@ -185,11 +194,11 @@ No runtime dependencies; tests use Node built-ins only:
 npm test
 ```
 
-Tests cover the host data layer (collect / save / delete / quest list / per-module refresh and file fingerprints / theme file), client rendering, UI beautify, the process shelf, style settings, the workspace context menu, the UI contract and kill switches; **13 suites, 324 assertions** today.
+Tests cover storage and migration, agent tools, routes, client rendering, UI beautification, style settings, workspace menus and kill switches. See `scripts.test` in `package.json` for the full list.
 
 ## Compatibility
 
-- `engines.dsh`: `>=0.2.2-rc.1 <0.2.3-0`, the same baseline as `dsh-ops` 0.5. Anchors are statically checked on `0.2.2-rc.1`.
+- See [Install](#install) for DSH and Node ranges. Cordis: `~4.1.0 || ~4.2.0`. Of the DSH 0.3 series, only `0.3.0-rc.1` is explicitly supported.
 - The client plugin depends on the `slots`, `locale` and `workspaces` services; the style settings page depends on the `settings.section` slot; the context menu relies on the sidebar's `data-row-key` attribute.
 - The process shelf relies on transcript semantics (`data-chat-flow-kind`, `data-chat-group-part`, `data-variant="think"`, `data-tool`, `data-disclosure-row`) rather than CSS-module hashes.
 - Every fragile dependency lives in `HOST_CONTRACT` in `client.js` and in [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md). Re-check that document after each DSH upgrade.

@@ -82,22 +82,20 @@ test/                    零依赖测试
 
 ## 安装
 
-要求：DSH `>=0.2.2-rc.1 <0.2.3-0`（见 `engines.dsh`），Node `^22.19 || >=24`。
-当前版本 **`1.0.0`**。npm 上仍是 `0.22.0`，1.0.0 请先从 GitHub 安装（见下方两种方式）。
+源码包版本 **`1.1.0`**。插件要求 DSH `>=0.2.2-rc.1 <0.3.0-0 || 0.3.0-rc.1`，Node `^22.19 || >=24`。自行安装 Node 时还须满足宿主要求。
 
-**一行安装（推荐，npm）**：
+**从 npm 安装**（获取注册表的 `latest`，不一定包含当前源码的修复）：
 
 ```bash
 dsh plugin --profile desktop add dsh-heipm
 ```
 
-**从 GitHub 安装**：
+**从 GitHub 固定到已发布的预览版**（适配 DSH `0.3.0-rc.1`，不含下文迁移修复）：
 
 ```bash
-dsh plugin --profile desktop add https://github.com/heiqisangx-crypto/dsh-heipm
+dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-alpha1
 ```
 
-也可以写成 `github:heiqisangx-crypto/dsh-heipm`，或用具体 tag：`github:heiqisangx-crypto/dsh-heipm#v1.0.0`。
 装完**重启 DSH**；需要某个子插件时按[配置](#配置)打开。
 
 想固定到某个版本的源码包，从 [Releases](https://github.com/heiqisangx-crypto/dsh-heipm/releases) 下载对应 tag 的 zip 解压，然后按下面的本地 link 方式接上。
@@ -124,10 +122,10 @@ dsh plugin --profile desktop add https://github.com/heiqisangx-crypto/dsh-heipm
 
    也可以直接重启 DSH，由它在启动时安装 profile 依赖。
 
-## 任务清单迁移（0.22.0 → 1.0.0）
+## 从 0.22.0 的 Markdown 清单迁移到 SQLite
 
 任务清单从 Markdown 文件搬到了 SQLite：`.dsh/dsh-heipm/任务清单.md` → `.dsh/dsh-heipm/quest.db`。
-升级后旧文件**不会自动导入**，需要手动跑一次迁移。
+旧文件**不会自动导入**。已有 SQLite 数据的项目无需迁移。`1.1.0-alpha1` 的迁移入口失效，请使用包含本次修复的源码或安装包。
 
 **为什么改**：旧的单文件方案里，`read` 默认只读 2000 行、`write` 不校验长度，
 一次「读全文 → 改一处 → 写全文」就会把被截断的内容覆盖回磁盘。
@@ -135,19 +133,14 @@ dsh plugin --profile desktop add https://github.com/heiqisangx-crypto/dsh-heipm
 
 ### 迁移步骤
 
-```bash
-# 1. 导入并逐条核对（不删旧文件）
-node node_modules/dsh-heipm/scripts/migrate-quest.mjs /path/to/project
+先退出 DSH，备份项目的 `.dsh/dsh-heipm/`。进入插件根目录（源码目录或 `~/.dsh/profiles/desktop/node_modules/dsh-heipm`），把参数替换为目标项目的绝对路径：
 
-# 2. 核对通过后生成快照并删除旧 md
-node node_modules/dsh-heipm/scripts/finalize-quest.mjs /path/to/project
+```bash
+node scripts/migrate-quest.mjs "/path/to/project"
 ```
 
-第一步会打印 `mismatches=N`；**N 必须为 0** 才继续第二步。
-第二步会在删除前把完整树写到 `<插件目录>/docs/quest-import-snapshot.json`。
-
-> 宿主进程正开着数据库时，Windows 上删不掉 `quest.db`。
-> 所以迁移脚本改为「清表再写」，效果等同重建，不需要删文件。
+脚本保留旧文件，只向空库导入。遇到非空库或多层嵌套的旧条目会中止，请人工核对，不要删库重试。
+仅当退出码为 `0` 且输出 `mismatches=0` 时，才重新打开 DSH，核对需求数量、标题和状态。请保留备份。
 
 ### 数据结构
 
@@ -220,11 +213,11 @@ node node_modules/dsh-heipm/scripts/finalize-quest.mjs /path/to/project
 npm test
 ```
 
-测试覆盖 Host 侧（收集 / 保存 / 删除 / 任务清单 / 按模块刷新与文件指纹 / 主题文件）、客户端渲染、界面美化（表格样式与过程收纳）、样式设置、工作区右键菜单，以及 UI 契约与降级开关；当前 **13 套、324 条断言**。
+测试覆盖任务存储和迁移、Agent 工具、路由、客户端渲染、界面美化、样式设置、工作区右键菜单及降级开关，完整列表见 `package.json` 的 `scripts.test`。
 
 ## 兼容性
 
-- `engines.dsh`：`>=0.2.2-rc.1 <0.2.3-0`，与 `dsh-ops` 0.5 系列同一基线；0.2.2-rc.1 已按文档静态核对锚点。
+- DSH 和 Node 范围见[安装](#安装)；Cordis `~4.1.0 || ~4.2.0`。对 DSH 0.3 系列仅声明支持 `0.3.0-rc.1`。
 - 客户端插件依赖 `slots`、`locale`、`workspaces` 服务；样式设置页依赖 `settings.section` 槽位；右键菜单依赖侧边栏工作区行的 `data-row-key`。
 - 过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
 - 所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)；DSH 升级后按该文档逐项核对。

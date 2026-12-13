@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
+import { migrateQuest } from '../scripts/migrate-quest.mjs'
 import {
   openQuestDb, readTree, addRequirement, addItem,
   setItemState, setItemEvidence, removeNode, importRequirements, getRevision,
@@ -12,6 +13,26 @@ const dir = await mkdtemp(path.join(tmpdir(), 'quest-store-'))
 const db = openQuestDb(path.join(dir, 'quest.db'))
 let passed = 0
 const ok = (name, fn) => { fn(); passed += 1 }
+
+ok('legacy migration preserves states and refuses to replace existing data', () => {
+  const file = path.join(dir, 'migration.db')
+  const input = '一、示例\r\n\t[ ] A\r\n\t[~] B\r\n\t[O] C\r\n\t[√] D'
+  assert.throws(() => migrateQuest('', file), /no requirement/)
+  assert.throws(() => migrateQuest('一、示例\n[ ] A\n\t[ ] B', file), /nested/)
+  assert.equal(migrateQuest(input, file), 0)
+  const migrated = openQuestDb(file)
+  try {
+    const [req] = readTree(migrated).requirements
+    assert.equal(req.title, '示例')
+    assert.deepEqual(req.items.map(i => [i.title, i.state]), [
+      ['A', 'open'], ['B', 'running'], ['C', 'awaiting'], ['D', 'done'],
+    ])
+    setItemEvidence(migrated, req.items[0].id, 'keep')
+    const before = readTree(migrated)
+    assert.throws(() => migrateQuest(input, file), /not empty/)
+    assert.deepEqual(readTree(migrated), before)
+  } finally { migrated.close() }
+})
 
 ok('an empty store reads as an empty tree', () => {
   const tree = readTree(db)

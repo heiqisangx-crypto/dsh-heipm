@@ -71,6 +71,8 @@
     "index.js",
     "quest-store.js",
     "quest-tools.js",
+    "scripts/migrate-quest.mjs",
+    "scripts/parse-legacy.mjs",
     "client.js",
     "client.procedures.js",
     "client.quest.js",

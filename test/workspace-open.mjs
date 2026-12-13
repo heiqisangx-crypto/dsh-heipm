@@ -172,6 +172,7 @@ const React = {
   useState: value => [value, () => {}],
 }
 const chunkSources = {
+  './client.process.js': fs.readFileSync(new URL('../client.process.js', import.meta.url), 'utf8'),
   './client.workspace.js': fs.readFileSync(new URL('../client.workspace.js', import.meta.url), 'utf8'),
   './client.settings.js': fs.readFileSync(new URL('../client.settings.js', import.meta.url), 'utf8'),
 }
@@ -189,7 +190,8 @@ const requireStub = id => {
 }
 requireStub.async = async spec => loadChunk(spec)
 const mod = factory(requireStub)
-await mod.__test.workspaceMenuReady
+await Promise.all([mod.__test.workspaceMenuReady, mod.__test.processShelfReady])
+if (!mod.__test.classifyFlowRow) throw new Error('process chunk was not initialized')
 await new Promise(resolve => setTimeout(resolve, 0))
 const install = mod.__test.installWorkspaceContextMenu
 const t = key => key

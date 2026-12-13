@@ -286,8 +286,11 @@ export function removeNode(db, id) {
 }
 
 /** 迁移：从解析结果的 requirements 数组一次性导入。 */
-export function importRequirements(db, requirements) {
+export function importRequirements(db, requirements, { onlyEmpty = false } = {}) {
   return inTransaction(db, () => {
+    if (onlyEmpty && db.prepare('SELECT 1 FROM requirement UNION ALL SELECT 1 FROM item LIMIT 1').get()) {
+      throw new Error('quest.db is not empty; refusing to overwrite')
+    }
     db.exec('DELETE FROM item')
     db.exec('DELETE FROM requirement')
     const stamp = now()

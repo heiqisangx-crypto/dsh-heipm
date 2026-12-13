@@ -180,7 +180,25 @@ function loadEntry(tree, observers, switchState = { enabled: true }) {
     if (spec === 'react') return React
     throw new Error('unexpected require: ' + spec)
   }
-  require.async = async () => ({ createProceduresUi: () => null })
+  const modules = new Map()
+  sandbox.window.__ModuleLoader__ = { load({ id, chunk, factory }) {
+    assert.equal(id, 'dsh-heipm')
+    modules.set(chunk, factory(require))
+  } }
+  require.async = async spec => {
+    assert.match(spec, /^\.\/client\.[a-z]+\.js$/)
+    const filename = spec.slice(2)
+    if (!modules.has(filename)) {
+      const source = readFileSync(new URL('../' + filename, import.meta.url), 'utf8')
+      vm.runInContext(source, sandbox, { filename })
+    }
+    assert.ok(modules.has(filename), `missing chunk registration: ${filename}`)
+    return modules.get(filename)
+  }
+  sandbox.console = { ...console, warn(message, ...args) {
+    console.warn(message, ...args)
+    if (/chunk failed/.test(message)) process.exitCode = 1
+  } }
   return registration.factory(require)
 }
 
@@ -256,7 +274,9 @@ assert.ok(restored, 'losing the stylesheet tag must reinstall it')
 const disposers = []
 for (const effect of effects) if (typeof effect === 'function' && !disposers.includes(effect)) disposers.push(effect)
 for (const entry_ of disposers) entry_()
-assert.equal(tree.head.children.length, 0, 'disposing the effects must remove the stylesheet')
+assert.equal(tree.head.children.filter(node => node.getAttribute('data-plugin-css') === 'heipm:ui-beautify').length,
+  0, 'disposing the effects must remove the ui-beautify stylesheet')
+assert.ok(!tree.head.children.includes(restored), 'the restored stylesheet must also be detached')
 assert.ok(observers.every(observer => observer.disconnected), 'disposing must stop every observer')
 assert.equal(tree.body.children.filter(tree.hasMark).length, 0, 'disposing must remove the toggles from the page')
 assert.ok(!wrapper.className.includes('cv-table-collapsed'), 'disposing must drop the collapsed state')

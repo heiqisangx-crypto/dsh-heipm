@@ -4,8 +4,8 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const SOURCE = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-const PROCEDURES_SOURCE = fs.readFileSync(new URL('../client.procedures.js', import.meta.url), 'utf8')
 const QUEST_SOURCE = fs.readFileSync(new URL('../client.quest.js', import.meta.url), 'utf8')
+const chunks = new Map()
 const QUEST_TREE = {
   items: [{
     line: 1, kind: 'heading', level: 1, indent: 0, label: '一、登录页', state: 'open', symbol: '', parent: null,
@@ -260,46 +260,36 @@ async function loadPanel(data, section, storage) {
     if (id === 'react') return React
     throw new Error(`unexpected require: ${id}`)
   }
-  let proceduresModule = null
-  let questModule = null
+  const modules = new Map()
+  const factories = new Map()
+  sandbox.window.__ModuleLoader__ = { load({ id, chunk, factory }) {
+    if (id === 'dsh-heipm') factories.set(chunk, factory)
+  } }
   requireFor.async = async spec => {
-    if (spec === './client.quest.js') {
-      if (!questModule) {
-        let chunkFactory = null
-        const previous = sandbox.window.__ModuleLoader__
-        sandbox.window.__ModuleLoader__ = { load: config => { chunkFactory = config.factory } }
-        try {
-          vm.runInContext(QUEST_SOURCE, sandbox, { filename: 'client.quest.js' })
-        } finally {
-          sandbox.window.__ModuleLoader__ = previous
-        }
-        if (!chunkFactory) throw new Error('quest chunk did not call __ModuleLoader__.load')
-        questModule = chunkFactory(requireFor)
+    if (!/^\.\/client\.[a-z]+\.js$/.test(spec)) throw new Error(`unexpected async require: ${spec}`)
+    const filename = spec.slice(2)
+    if (!modules.has(filename)) {
+      if (!chunks.has(filename)) {
+        const source = fs.readFileSync(new URL('../' + filename, import.meta.url), 'utf8')
+        chunks.set(filename, new vm.Script(source, { filename }))
       }
-      return questModule
+      chunks.get(filename).runInContext(sandbox)
+      if (!factories.has(filename)) throw new Error(`missing chunk registration: ${filename}`)
+      modules.set(filename, factories.get(filename)(requireFor))
     }
-    if (spec !== './client.procedures.js') throw new Error(`unexpected async require: ${spec}`)
-    if (!proceduresModule) {
-      let chunkFactory = null
-      const previous = sandbox.window.__ModuleLoader__
-      sandbox.window.__ModuleLoader__ = { load: config => { chunkFactory = config.factory } }
-      try {
-        vm.runInContext(PROCEDURES_SOURCE, sandbox, { filename: 'client.procedures.js' })
-      } finally {
-        sandbox.window.__ModuleLoader__ = previous
-      }
-      if (!chunkFactory) throw new Error('procedures chunk did not call __ModuleLoader__.load')
-      proceduresModule = chunkFactory(requireFor)
-    }
-    return proceduresModule
+    return modules.get(filename)
   }
+  sandbox.console = { ...console, warn(message, ...args) {
+    console.warn(message, ...args)
+    if (/chunk failed/.test(message)) failed += 1
+  } }
   if (!factory) throw new Error('module did not call __ModuleLoader__.load')
   factory(requireFor).apply(ctx)
   await new Promise(resolve => setTimeout(resolve, 0))
   if (!panel) throw new Error('main panel was not registered')
   panel.sandbox = sandbox
   panel.styles = head
-  panel.__DBG__ = { sandbox, questModule }
+  panel.__DBG__ = { sandbox, get questModule() { return modules.get('client.quest.js') } }
   return panel
 }
 

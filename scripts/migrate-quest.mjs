@@ -1,23 +1,25 @@
 // One-shot migration: legacy 任务清单.md -> quest.db, with a verbatim comparison.
 import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
-import { __test } from '../index.js'
-
-const { parseQuestMarkdown } = __test
+import { parseQuestMarkdown } from './parse-legacy.mjs'
 import { openQuestDb, readTree, importRequirements } from '../quest-store.js'
 
-const projectPath = process.argv[2]
-if (!projectPath) {
-  console.error('usage: node scripts/migrate-quest.mjs <projectPath>')
-  process.exit(1)
+if (import.meta.main) {
+  const projectPath = process.argv[2]
+  if (!projectPath) {
+    console.error('usage: node scripts/migrate-quest.mjs <projectPath>')
+    process.exit(1)
+  }
+  const dir = path.join(projectPath, '.dsh', 'dsh-heipm')
+  const legacy = path.join(dir, '任务清单.md')
+  if (!existsSync(legacy)) { console.error('legacy file missing: ' + legacy); process.exit(1) }
+  try {
+    process.exitCode = migrateQuest(readFileSync(legacy, 'utf8'), path.join(dir, 'quest.db'))
+  } catch (error) {
+    console.error('ABORT: ' + error.message)
+    process.exitCode = 3
+  }
 }
-const legacy = path.join(projectPath, '.dsh', 'dsh-heipm', '任务清单.md')
-const dbFile = path.join(projectPath, '.dsh', 'dsh-heipm', 'quest.db')
-
-if (!existsSync(legacy)) { console.error('legacy file missing: ' + legacy); process.exit(1) }
-
-const content = readFileSync(legacy, 'utf8')
-const parsed = parseQuestMarkdown(content)
 
 /** 旧树 -> 库要的形状；标题去掉行首序号。 */
 function toStore(items) {
@@ -34,31 +36,25 @@ function toStore(items) {
   }))
 }
 
-const wanted = toStore(parsed.items)
-const totalItems = wanted.reduce((n, r) => n + r.items.length, 0)
-console.log('parsed requirements=' + wanted.length + ' items=' + totalItems)
-
-// 保护：解析不出任何需求，或者有需求却一个子任务都没有，说明格式没认出来。
-// 这时绝不能往下走 —— 导入的会是空壳，旧文件却可能被当成迁移源删掉。
-if (wanted.length === 0) {
-  console.error('ABORT: no requirement parsed from ' + legacy)
-  process.exit(3)
+export function migrateQuest(content, dbFile) {
+  const parsed = parseQuestMarkdown(content)
+  if (!parsed.items.length) throw new Error('no requirement parsed')
+  if (parsed.items.some(req => req.children.some(item => item.children.length))) {
+    throw new Error('nested legacy items need manual review')
+  }
+  const wanted = toStore(parsed.items)
+  if (!wanted.some(req => req.items.length)) throw new Error('0 subtasks; check indentation')
+  const db = openQuestDb(dbFile)
+  try {
+    const result = importRequirements(db, wanted, { onlyEmpty: true })
+    console.log('imported=' + JSON.stringify(result))
+    return verify(wanted, readTree(db))
+  } finally { db.close() }
 }
-if (totalItems === 0) {
-  console.error('ABORT: parsed ' + wanted.length + ' requirements but 0 subtasks; check the file uses real tab indentation')
-  process.exit(3)
-}
-console.log('parsed counts=' + JSON.stringify(parsed.counts))
-
-// 宿主进程可能正开着这个库（Windows 下删不掉），所以不删文件：
-// importRequirements 自己会先清表再写，效果等同于重建。
-const db = openQuestDb(dbFile)
-const result = importRequirements(db, wanted)
-console.log('imported=' + JSON.stringify(result))
 
 // 逐条核对：标题、状态、数量必须完全相等。
-const tree = readTree(db)
-let mismatches = 0
+function verify(wanted, tree) {
+let mismatches = Math.abs(tree.requirements.length - wanted.length)
 for (let i = 0; i < wanted.length; i += 1) {
   const want = wanted[i]
   const got = tree.requirements[i]
@@ -80,5 +76,5 @@ console.log('store revision=' + tree.revision)
 // 需求状态是派生的，不与旧 md 的父行标记比较。
 const storeReqStates = tree.requirements.reduce((acc, r) => { acc[r.state] = (acc[r.state] || 0) + 1; return acc }, {})
 console.log('derived requirement states=' + JSON.stringify(storeReqStates))
-db.close()
-process.exit(mismatches === 0 ? 0 : 2)
+return mismatches === 0 ? 0 : 2
+}
