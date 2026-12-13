@@ -24,12 +24,12 @@ window.__ModuleLoader__.load({
       'style.previewSelect': 'Selected item',
       'style.previewButton': 'Button',
       'style.previewHead': 'Table head',
-      'style.previewPanel': 'Drawer / menu',
+      'style.previewPanel': 'Step / menu',
       'style.previewMuted': 'Border & muted text',
       'style.accentHint': 'Selected rows, buttons, hover states, table hover, process icons',
-      'style.panelHint': 'Process drawer and workspace context menu background',
+      'style.panelHint': 'Inline step details and workspace context menu background',
       'style.cardHint': 'Table header, "collapse table" button, card backgrounds',
-      'style.inkHint': 'Panel body text, table cells, drawer titles',
+      'style.inkHint': 'Panel body text, table cells, step titles',
       'style.dimHint': 'Secondary copy, paths, default icon colour',
       'style.lineHint': 'Borders, dividers, table rules',
       'style.radiusHint': 'Tables, icon shelf, menu, buttons',
@@ -144,12 +144,12 @@ window.__ModuleLoader__.load({
       'style.previewSelect': '选中项',
       'style.previewButton': '按钮',
       'style.previewHead': '表格表头',
-      'style.previewPanel': '抽屉 / 菜单',
+      'style.previewPanel': '步骤 / 菜单',
       'style.previewMuted': '边框与次要文字',
       'style.accentHint': '影响：选中行、按钮、hover、表格悬停、过程图标',
-      'style.panelHint': '影响：过程收纳抽屉、工作区右键菜单的底色',
+      'style.panelHint': '影响：内嵌步骤详情、工作区右键菜单的底色',
       'style.cardHint': '影响：表格表头、「收起表格」按钮、卡片底',
-      'style.inkHint': '影响：面板正文、表格单元格、抽屉标题',
+      'style.inkHint': '影响：面板正文、表格单元格、步骤标题',
       'style.dimHint': '影响：次要说明、路径、图标默认色',
       'style.lineHint': '影响：边框、分隔线、表格横线',
       'style.radiusHint': '影响：表格、图标条、菜单、按钮圆角',
@@ -1186,17 +1186,7 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    function inProcessDrawer(wrapper) {
-      let node = wrapper
-      for (let depth = 0; node && depth < 40; depth += 1) {
-        const names = String(node.className || '').split(/\s+/)
-        if (names.indexOf('hm-proc-drawer-body') >= 0) return true
-        node = node.parentNode
-      }
-      return false
-    }
-
-    /* 克隆只带走标记属性、不带走事件监听：复用已有按钮时必须补绑一次，否则点了没反应。 */
+    /* 重扫同一张表时不重复绑定。 */
     function wireUiBeautifyToggle(toggle, wrapper) {
       if (!toggle || toggle.__hmToggleWired === true) return
       toggle.__hmToggleWired = true
@@ -1214,17 +1204,6 @@ window.__ModuleLoader__.load({
     function decorateUiBeautifyTable(wrapper) {
       if (!wrapper || typeof wrapper.querySelector !== 'function') return 0
       if (!isSingleTableShell(wrapper)) return 0
-      /* 过程抽屉里的表格不提供收起：正文每次刷新都整块重建，状态留不住。
-         与其让人反复点一颗时灵时不灵的按钮，不如让表格始终展开、干脆不插按钮。 */
-      if (inProcessDrawer(wrapper)) {
-        const stale = ownUiBeautifyToggle(wrapper)
-        if (stale && typeof stale.remove === 'function') stale.remove()
-        if (wrapper.classList) {
-          wrapper.classList.remove(MARKDOWN_COLLAPSED_CLASS)
-          wrapper.classList.remove('hm-table-collapsed')
-        }
-        return 0
-      }
       const parent = wrapper.parentNode
       if (!parent || typeof parent.insertBefore !== 'function') return 0
       if (wrapper.classList && typeof wrapper.classList.add === 'function') wrapper.classList.add(MARKDOWN_HOST_MARK)
@@ -1379,46 +1358,6 @@ window.__ModuleLoader__.load({
       ensureStyles()
       ensureTables()
       decorateUiBeautifyTables(document)
-      /* 诊断面：抽屉里点不动时，先看按钮到底在不在、有没有监听、外壳合不合格。 */
-      const tableDebug = () => {
-        const bodies = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('.hm-proc-drawer-body') : []
-        const rowsFor = root => {
-          const rows = []
-          for (const table of root.querySelectorAll('table')) {
-            const wrapper = table.parentElement
-            if (!wrapper) continue
-            const toggle = ownUiBeautifyToggle(wrapper)
-            rows.push({
-              shell: String(wrapper.className || '').slice(0, 90),
-              singleTable: isSingleTableShell(wrapper),
-              hasToggle: Boolean(toggle),
-              wired: Boolean(toggle && toggle.__hmToggleWired === true),
-              expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
-              collapsed: wrapper.classList ? wrapper.classList.contains(MARKDOWN_COLLAPSED_CLASS) : null,
-            })
-          }
-          return rows
-        }
-        const drawers = []
-        for (const body of bodies) {
-          const drawer = body.parentElement
-          drawers.push({
-            hidden: Boolean(drawer && drawer.hidden),
-            bodyChildren: body.children.length,
-            bodyTables: body.querySelectorAll('table').length,
-            bodyToggles: body.querySelectorAll('[data-hm-table-toggle]').length,
-            scrollish: body.querySelectorAll('[class*="_tableScroll"], [class*="_tableFill"], .pm-table').length,
-            html: String(body.innerHTML || '').replace(/\s+/g, ' ').slice(0, 260),
-            tables: rowsFor(body),
-          })
-        }
-        return {
-          drawers,
-          pageTables: document.querySelectorAll('table').length,
-          pageToggles: document.querySelectorAll('[data-hm-table-toggle]').length,
-        }
-      }
-      if (typeof window !== 'undefined') window.__heipmTableDebug = tableDebug
       let stopShelf = () => {}
       try {
         stopShelf = createProcessShelf()
@@ -1827,7 +1766,6 @@ window.__ModuleLoader__.load({
       rowThinking: '[data-variant="think"]',
       rowDisclosure: '[data-disclosure-row]',
       rowTool: '[data-tool], [data-sample]',
-      rowBody: '[class*="_thinkBody"], [class*="_bodyWrap"], [class*="_bodyScroll"]',
     }
 
     const UI_DISABLED_KEY = 'dsh-heipm:ui:disabled:v1'

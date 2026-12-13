@@ -26,7 +26,7 @@
 | 过程收纳（图标条） | `[data-slot="conversation.chat.flow"]` | DOM `data-*` | 0.2.2-rc.1（静态核对） | 不挂载 |
 | 过程收纳（图标条） | 行：`[data-chat-flow-key][data-chat-flow-kind]`、`data-chat-group-part` | DOM `data-*` | 0.2.2-rc.1（静态核对） | 不挂载 |
 | 过程收纳（图标条） | 思考：`[data-variant="think"]`；工具：`[data-tool]`、`[data-sample]` | DOM `data-*` | 0.2.2-rc.1（静态核对） | 该类行不收纳 |
-| 过程收纳（图标条） | 展开控件 `[data-disclosure-row][aria-expanded]`；正文 `[class*="_thinkBody"]`、`[class*="_bodyWrap"]`、`[class*="_bodyScroll"]` | DOM class | 0.2.2-rc.1（静态核对） | 详情看不到，仍收纳 |
+| 过程收纳（内嵌原文） | 原位显示选中的宿主行，不复制正文；展开控件 `[data-sample][aria-expanded]`、`[data-disclosure-row][aria-expanded]` | DOM `data-*` / ARIA | 0.2.2-rc.1（静态核对） | 没有展开控件时仍展示原行 |
 | 过程收纳（图标条） | `hm-proc-shelf`、`hm-proc-row`（自有 class） | 自有 DOM | 0.2.2-rc.1（静态核对） | 不影响宿主 |
 | 经验流程 / 任务清单 | `systemPrompt`、`commands`、`skills` 服务 | Service | 0.2.1-rc.3 | 子插件不加载 |
 | 样式设置页 | `ctx.slots.inject('settings.section')` → `register({ id, order, label, locale, inject })` | Slot | 0.2.2-rc.1（静态核对） | 设置里不出现该页，其余功能照常 |

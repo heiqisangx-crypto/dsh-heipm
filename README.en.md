@@ -33,8 +33,8 @@ The design therefore stays file-first (no extra database), zero runtime dependen
 | **Per-module refresh** | Clicking a project or section reloads only that module; while the panel is visible a 3-second fingerprint check picks up external edits to constraints, skills, procedures and the quest list (a file being edited is only flagged, never overwritten). | No |
 | **Workspace context menu** | Right-click a workspace row in the built-in DSH sidebar to rename it, remove its registration, or open the project root; colours follow the [style settings](#style-settings). | No |
 | **Style settings** | A new **heipm style** entry in the settings sidebar: accent, panel, card, text, muted text, border and corner radius, applied immediately to the panel and every sub-plugin. | Yes (always mounted in the main plugin) |
-| **UI beautify** | Rounded, outlined, zebra-striped wide tables with an expand/collapse toggle; reasoning, tool-call and system context-injection rows between two prose blocks fold into an icon strip whose drawer shows that step's detail (reasoning text, command and result, or the injected content). An expanded context-injection row uses the same rounded card. Colours follow the style settings. | Yes (off by default) |
-| **Process shelf** (ships with UI beautify) | Reasoning and tool-call rows between two prose blocks collapse into one icon-only strip; clicking an icon opens a right-side drawer with that step's detail (reasoning text, or a tool's command and output) and its elapsed time. **Visual tidying only — measured to save no performance.** | Yes (rides with UI beautify) |
+| **UI beautify** | Rounded, outlined, zebra-striped wide tables with an expand/collapse toggle. Colours follow the style settings. | Yes (off by default) |
+| **Process shelf** (ships with UI beautify) | Reasoning, tool calls and system context injections fold into an icon strip. Select an icon to show the original step below it, with its native controls intact. Move back or forward, or follow the current step. The panel is always 20 lines tall and scrolls internally. Details collapse when the task ends; click an icon to reopen them. | Yes (rides with UI beautify) |
 | **Chinese thinking** | Appends one "think in Simplified Chinese" instruction to the end of the system prompt, so reasoning comes out in Chinese; replies still follow the user's language. Also registered as a required runtime context, so fixed-prompt (minimal) presets keep it. | Yes (off by default) |
 
 > The "Yes" rows are four separate sub-plugins (procedures, quest list, UI beautify, Chinese thinking — the process shelf rides along with UI beautify) plus the style settings page that always lives in the main plugin. Sub-plugins can be disabled independently in the profile; see [Configuration](#configuration) for when prompt/style changes take effect.
@@ -165,16 +165,16 @@ Settings → **heipm style** in the left sidebar.
 | Option | Where it lands |
 | --- | --- |
 | Accent | Selected rows, buttons, hover states, table hover, process icons |
-| Panel | Process drawer and workspace context menu background |
+| Panel | Inline step details and workspace context menu background |
 | Card | Table header, "collapse table" button, cards |
-| Text | Panel body, table cells, drawer titles |
+| Text | Panel body, table cells, step titles |
 | Muted text | Secondary copy, paths, default icon colour |
 | Border | Borders, dividers, table rules |
 | Corner radius | Tables, icon strip, menu, buttons (0–24 px) |
 
 - Changes apply **immediately** and are written to `~/.dsh/dsh-heipm/theme.json` after 400 ms, shared by every window.
 - A row left on "Follow theme" falls back to DSH's own tokens; invalid values are treated as unset.
-- Five live preview chips sit at the top (selected row / button / table head / drawer / border), and every colour row states what it affects.
+- Five live preview chips sit at the top (selected row / button / table head / step / border), and every colour row states what it affects.
 - The settings page itself uses **host tokens only** — a bold palette can never make it unreadable.
 - One palette covers light and dark; `color-mix()` needs Chromium 111+ (the current DSH build satisfies this).
 

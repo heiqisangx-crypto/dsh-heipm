@@ -1,5 +1,5 @@
 // Process shelf: 过程行归类、分组与选择器契约。
-// 归类是纯函数，这里只测行为；DOM 部分靠「只认语义属性」的断言兜底。
+// 最小 DOM 驱动真实收纳模块，核对宿主节点身份和交互。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -112,14 +112,6 @@ const domRow = injection => ({
 equal('describeFlowRow flags a row carrying data-context-source', t.describeFlowRow(domRow(true)).isContextInjection, true)
 equal('describeFlowRow leaves a plain row alone', t.describeFlowRow(domRow(false)).isContextInjection, false)
 equal('an injection row is then folded into the shelf', t.classifyFlowRow(t.describeFlowRow(domRow(true))), 'process')
-/* 抽屉靠 detailBodyOf 取正文；注入行的正文是 data-context-injection-body。 */
-const injectionBody = { marker: 'injection-body' }
-const injectionRow = {
-  querySelector: selector => (String(selector).includes('data-context-injection-body') ? injectionBody : null),
-}
-equal('the drawer reads the context-injection body', t.detailBodyOf(injectionRow), injectionBody)
-const plainRow = { querySelector: () => null }
-equal('a row without a body falls back to itself', t.detailBodyOf(plainRow), plainRow)
 
 equal('consecutive process rows form one group', t.planProcessGroups(['process', 'process']), [[0, 1]])
 equal('a prose row splits the group', t.planProcessGroups(['process', 'prose', 'process']), [[0], [2]])
@@ -136,33 +128,10 @@ equal('follow has no target without a step', t.pickFollowIndex(['prose'], [true]
 truthy('hidden rows are display:none', t.PROCESS_SHELF_CSS.includes('.hm-proc-row{display:none!important}'))
 truthy('shelf is its own pill container', t.PROCESS_SHELF_CSS.includes('.hm-proc-shelf'))
 truthy('step buttons carry an expanded state', t.PROCESS_SHELF_CSS.includes('.hm-proc-step[aria-expanded="true"]'))
-truthy('the detail panel is a floating window', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer{') && t.PROCESS_SHELF_CSS.includes('position:fixed') && !t.PROCESS_SHELF_CSS.includes('height:100vh'))
-truthy('the window header is the drag handle', t.PROCESS_SHELF_CSS.includes('cursor:move'))
-truthy('the window has a resize grip', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-grip{') && t.PROCESS_SHELF_CSS.includes('cursor:nwse-resize'))
-truthy('the window keeps its size across reloads', PROCESS_SOURCE.includes("heipm:proc-drawer:geo:v1"))
-truthy('the window is placed every time it opens', PROCESS_SOURCE.includes('placeDrawer(drawer, doc)'))
-truthy('dragging writes the geometry back', PROCESS_SOURCE.includes('saveDrawerGeo(drawer.__hmGeo)'))
-truthy('the header buttons do not start a drag', PROCESS_SOURCE.includes("event.target.closest('button')"))
-truthy('the drawer can be hidden', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer[hidden]{display:none}'))
-truthy('the drawer stays opaque (theme var with a solid fallback)', t.PROCESS_SHELF_CSS.includes('background:var(--hm-panel, #1b1f26)'))
+truthy('no detached window, pin or geometry', !/position:\s*fixed|hm-proc-drawer|proc-drawer:(pin|geo)/.test(PROCESS_SOURCE))
+truthy('original row is bounded and scrollable', /\.hm-proc-active\s*\{[^}]*max-height:/.test(t.PROCESS_SHELF_CSS) && /overflow(-y)?:auto/.test(t.PROCESS_SHELF_CSS))
 truthy('step icons are big enough to hit', t.PROCESS_SHELF_CSS.includes('.hm-proc-step{') && t.PROCESS_SHELF_CSS.includes('height:32px') && t.PROCESS_SHELF_CSS.includes('width:19px'))
-truthy('the follow toggle sits in the header', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-follow[') && PROCESS_SOURCE.includes("follow.className = 'hm-proc-drawer-follow'"))
 truthy('the follow state is remembered', PROCESS_SOURCE.includes('heipm:proc-drawer:follow:v1'))
-truthy('the window follows the step being generated', PROCESS_SOURCE.includes('if (PROC_DRAWER_FOLLOW) adoptFollowStep(doc)'))
-truthy('clicking another step turns following off', PROCESS_SOURCE.includes('setDrawerFollow(doc, false)'))
-truthy('clicking the running step keeps following', PROCESS_SOURCE.includes('isRunningStep(row) && row === currentStepRow(doc)'))
-truthy('the pin toggle sits in the header', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-pin[') && PROCESS_SOURCE.includes("pin.className = 'hm-proc-drawer-pin'"))
-truthy('the pin state is remembered', PROCESS_SOURCE.includes('heipm:proc-drawer:pin:v1'))
-truthy('pinning keeps the window through outside clicks', PROCESS_SOURCE.includes('if (PROC_DRAWER_PINNED) return'))
-truthy('Escape still closes a pinned window', PROCESS_SOURCE.includes("closeProcessDrawer(doc, 'escape')"))
-truthy('the follow button has a leading icon', PROCESS_SOURCE.includes('appendButtonIcon(follow, doc, FOLLOW_ICON)'))
-truthy('the pin button has a leading icon', PROCESS_SOURCE.includes('appendButtonIcon(pin, doc, PIN_ICON)'))
-truthy('prev/next buttons sit in the header', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-nav{') && PROCESS_SOURCE.includes("prev.className = 'hm-proc-drawer-nav hm-proc-drawer-prev'") && PROCESS_SOURCE.includes("stepNext.className = 'hm-proc-drawer-nav hm-proc-drawer-next'"))
-truthy('paging walks the step buttons in order', PROCESS_SOURCE.includes('function stepDrawerBy(doc, delta)') && PROCESS_SOURCE.includes('toggleProcessDetail(target, row, doc)'))
-truthy('the ends disable the matching button', PROCESS_SOURCE.includes('prev.disabled = at <= 0') && PROCESS_SOURCE.includes('next.disabled = at < 0 || at >= buttons.length - 1'))
-truthy('arrow keys page through steps', PROCESS_SOURCE.includes("event.key === 'ArrowLeft' || event.key === 'ArrowRight'"))
-truthy('the label is kept when the button text changes', PROCESS_SOURCE.includes("querySelector('.hm-proc-drawer-label')"))
-truthy('button icons are sized like the text', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-follow svg'))
 
 truthy('rows are recognised by semantic kind', t.HOST_CONTRACT.flowRow.includes('data-chat-flow-kind'))
 truthy('thinking row is recognised without hashed class', t.HOST_CONTRACT.rowThinking === '[data-variant="think"]')
@@ -172,15 +141,6 @@ truthy('flow column is addressed by its slot', t.HOST_CONTRACT.chatFlow === '[da
 
 truthy('the shelf is started by the markdown effect', SOURCE.includes('stopShelf = createProcessShelf()'))
 truthy('the shelf has a kill switch', PROCESS_SOURCE.includes("uiFeatureDisabled('process-shelf')"))
-truthy('killing the shelf removes its containers', PROCESS_SOURCE.includes('for (const shelf of doc.querySelectorAll(\'[\' + PROC_SHELF_ATTR + \']\')) shelf.remove()'))
-truthy('unhiding rows is part of the teardown', PROCESS_SOURCE.includes("doc.querySelectorAll('.' + PROC_ROW_CLASS)"))
-
-truthy('the open drawer refills when the step keeps running', PROCESS_SOURCE.includes('new MutationObserver(() => scheduleDrawerRefresh())'))
-truthy('streamed text changes reach the drawer', PROCESS_SOURCE.includes('characterData: true'))
-truthy('the open row stays expanded as the update source', PROCESS_SOURCE.includes('startDrawerLive(doc, drawer, row, id)'))
-truthy('closing the drawer stops following the step', PROCESS_SOURCE.includes("stopDrawerLive(reason !== 'dispose')"))
-truthy('a remounted row is found again by its flow key', PROCESS_SOURCE.includes('processRowByKey(doc, live.key)'))
-truthy('refills keep the drawer scroll position', PROCESS_SOURCE.includes('body.scrollTop = atBottom ? body.scrollHeight : before'))
 
 truthy('docs list the flow row selector', DOC.includes('[data-chat-flow-key]'))
 truthy('docs list the process shelf', DOC.includes('hm-proc-shelf'))
@@ -188,11 +148,163 @@ truthy('docs list the process shelf', DOC.includes('hm-proc-shelf'))
 truthy('a running step shows a spinning ring instead of its icon', t.PROCESS_SHELF_CSS.includes('.hm-proc-spin{') && t.PROCESS_SHELF_CSS.includes('.hm-proc-step[data-hm-proc-running="true"] svg{display:none}'))
 truthy('the ring turns once per 0.7s and slows down for reduced motion', t.PROCESS_SHELF_CSS.includes('animation:hm-proc-spin .7s linear infinite') && t.PROCESS_SHELF_CSS.includes('@media (prefers-reduced-motion: reduce){.hm-proc-spin{animation-duration:2.4s}}'))
 truthy('a step that finishes gets its icon back', PROCESS_SOURCE.includes("button.setAttribute('data-hm-proc-running', next)") && PROCESS_SOURCE.includes('if (old) old.remove()'))
-truthy('running state is refreshed before the unchanged-signature early return', (PROCESS_SOURCE.match(/syncShelfRunning\(container, rows\)/g) || []).length >= 2)
 truthy('new step buttons are born with their running state', PROCESS_SOURCE.includes('syncStepRunning(button, isRunningStep(row), doc)'))
-truthy('the follow button becomes the same ring while following', t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-follow[aria-pressed="true"]::before') && t.PROCESS_SHELF_CSS.includes('.hm-proc-drawer-follow[aria-pressed="true"] svg{display:none}'))
+truthy('follow shows its active state', t.PROCESS_SHELF_CSS.includes('.hm-proc-follow[aria-pressed="true"]'))
 
 const noop = t.createProcessShelf()
 truthy('the shelf fail-closes without a document', typeof noop === 'function' && noop() === undefined)
 
-process.exit(failed ? 1 : 0)
+// 只模拟宿主用到的元素操作，事件由 Node 的 EventTarget 分派。
+class Element extends EventTarget {
+  children = []; attrs = new Map(); className = ''; nodeType = 1
+  constructor(tag) { super(); this.tagName = tag.toUpperCase(); this.ownerDocument = sandbox.document }
+  classList = {
+    contains: key => this.className.split(/\s+/).includes(key),
+    add: (...keys) => { this.className = [...new Set([...this.className.split(/\s+/), ...keys])].join(' ').trim() },
+    remove: (...keys) => { this.className = this.className.split(/\s+/).filter(k => !keys.includes(k)).join(' ') },
+    toggle: (key, on) => this.classList[on ? 'add' : 'remove'](key),
+  }
+  style = { setProperty(k, v) { this[k] = v }, removeProperty(k) { delete this[k] } }
+  getAttribute(k) { return this.attrs.get(k) ?? null }
+  setAttribute(k, v) { this.attrs.set(k, String(v)) }
+  removeAttribute(k) { this.attrs.delete(k) }
+  hasAttribute(k) { return this.attrs.has(k) }
+  get parentElement() { return this.parentNode }
+  get nextSibling() { return this.nextElementSibling }
+  get isConnected() { return sandbox.document.contains(this) }
+  get previousElementSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) - 1] ?? null }
+  get nextElementSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1] ?? null }
+  set textContent(value) { for (const child of [...this.children]) child.remove(); this.text = value }
+  get textContent() { return (this.text || '') + this.children.map(c => c.textContent).join('') }
+  contains(node) { return this === node || this.children.some(c => c.contains(node)) }
+  insertBefore(child, ref) {
+    child.remove(); child.parentNode = this
+    this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, child)
+    return child
+  }
+  appendChild(child) { return this.insertBefore(child, null) }
+  append(...children) { children.forEach(c => this.appendChild(c)) }
+  focus() { this.ownerDocument.activeElement = this }
+  remove() {
+    const p = this.parentNode
+    if (p && this.contains(this.ownerDocument.activeElement)) this.ownerDocument.activeElement = null
+    if (p) p.children.splice(p.children.indexOf(this), 1)
+    this.parentNode = null
+  }
+  matches(selector) {
+    return selector.split(/,\s*/).some(s => s.split(/(?=\[)/).every(part => {
+      if (part.startsWith('.')) return this.classList.contains(part.slice(1))
+      const attr = part.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/)
+      if (!attr) return this.tagName === part.toUpperCase()
+      return attr[2] == null ? this.hasAttribute(attr[1]) : this.getAttribute(attr[1]) === attr[2]
+    }))
+  }
+  closest(s) { return this.matches(s) ? this : this.parentNode?.closest(s) ?? null }
+  querySelectorAll(s) { return this.children.flatMap(c => [...(c.matches(s) ? [c] : []), ...c.querySelectorAll(s)]) }
+  querySelector(s) { return this.querySelectorAll(s)[0] ?? null }
+  click() { if (!this.disabled) this.dispatchEvent(new Event('click')) }
+  getBoundingClientRect() { return { height: 240 } }
+  setPointerCapture() {}
+  releasePointerCapture() {}
+}
+const doc = sandbox.document = new Element('document')
+doc.documentElement = { clientHeight: 800 }
+doc.createElement = tag => new Element(tag)
+doc.createElementNS = (_, tag) => new Element(tag)
+doc.head = doc.appendChild(new Element('head'))
+doc.body = doc.appendChild(new Element('body'))
+sandbox.MutationObserver = class { observe() {} disconnect() {} }
+const flow = doc.body.appendChild(new Element('div'))
+flow.setAttribute('data-slot', 'conversation.chat.flow')
+function addRow(key, kind = 'tool-call') {
+  const el = flow.appendChild(new Element('div'))
+  el.setAttribute('data-chat-flow-key', key)
+  el.setAttribute('data-chat-flow-kind', kind)
+  el.setAttribute('data-chat-turn', '1')
+  return el
+}
+const first = addRow('a'), second = addRow('b')
+const running = second.appendChild(new Element('span'))
+running.setAttribute('data-state', 'running')
+const header = first.appendChild(new Element('div'))
+header.setAttribute('data-disclosure-header', '')
+const hostButton = header.appendChild(new Element('button'))
+hostButton.textContent = '搜索文件内容'
+hostButton.setAttribute('data-disclosure-row', '')
+hostButton.setAttribute('aria-expanded', 'false')
+hostButton.addEventListener('click', () => hostButton.setAttribute('aria-expanded', hostButton.getAttribute('aria-expanded') !== 'true'))
+const body = first.appendChild(new Element('div'))
+const inner = body.appendChild(new Element('button'))
+inner.setAttribute('data-disclosure-row', '')
+inner.setAttribute('aria-expanded', 'false')
+inner.addEventListener('click', () => inner.setAttribute('aria-expanded', 'true'))
+const stop = t.createProcessShelf()
+const get = name => flow.querySelector('.hm-proc-' + name)
+const rescan = () => sandbox.__heipmProc.rescan()
+function selected(el) {
+  assert.equal(flow.querySelectorAll('.hm-proc-active').length, el ? 1 : 0)
+  assert.ok(get('active') === el && first.parentNode === flow && second.parentNode === flow)
+  for (const row of [first, second]) assert.equal(row.classList.contains('hm-proc-row'), row !== el)
+}
+assert.equal(flow.querySelectorAll('.hm-proc-step').length, 2)
+selected(second)
+get('step').click()
+selected(first)
+assert.ok(get('prev').disabled && first.previousElementSibling === get('toolbar'))
+assert.ok(get('active').querySelector('button') === hostButton)
+assert.equal(hostButton.getAttribute('aria-expanded'), 'true')
+assert.equal(get('title').textContent, '搜索文件内容')
+assert.ok(hostButton.hasAttribute('data-hm-proc-heading'))
+assert.match(t.PROCESS_SHELF_CSS, /\.hm-proc-active \[data-hm-proc-heading\].*display:none/)
+assert.equal(inner.getAttribute('aria-expanded'), 'false')
+inner.click(); rescan()
+assert.equal(inner.getAttribute('aria-expanded'), 'true')
+assert.ok(!inner.hasAttribute('data-hm-proc-heading'))
+body.remove(); rescan()
+assert.ok(!hostButton.hasAttribute('data-hm-proc-heading'))
+first.appendChild(body); rescan()
+assert.ok(hostButton.hasAttribute('data-hm-proc-heading'))
+ok('only the outer heading is suppressed; nested disclosures stay interactive')
+for (let i = 0; i < 2; i++) {
+  const before = hostButton.getAttribute('aria-expanded')
+  hostButton.click(); rescan(); selected(first)
+  assert.notEqual(hostButton.getAttribute('aria-expanded'), before)
+}
+ok('only the original row is visible; host expand and collapse survive rescans')
+assert.ok(!get('size') && !PROCESS_SOURCE.includes('100lh'))
+assert.match(t.PROCESS_SHELF_CSS, /\.hm-proc-active\{[^}]*height:calc\(20lh \+ 17px\)[^}]*overflow:auto/)
+assert.ok(!get('grip') && !PROCESS_SOURCE.includes('heipm:proc-height'))
+get('next').click(); selected(second)
+assert.ok(!hostButton.hasAttribute('data-hm-proc-heading'))
+assert.ok(!get('size'))
+ok('fixed 20-line panel has no resize controls across steps')
+assert.ok(get('next').disabled)
+get('prev').click(); selected(first)
+ok('next and previous navigate the original nodes and respect both ends')
+get('follow').click(); selected(second)
+assert.equal(get('follow').getAttribute('aria-pressed'), 'true')
+running.removeAttribute('data-state'); rescan(); selected(second)
+assert.equal(flow.querySelectorAll('.hm-proc-spin').length, 0)
+const third = addRow('c')
+third.appendChild(running); running.setAttribute('data-state', 'running'); rescan(); selected(third)
+get('step').click(); rescan(); selected(first)
+assert.equal(get('follow').getAttribute('aria-pressed'), 'false')
+ok('follow tracks the next running step until a historical step is selected')
+running.removeAttribute('data-state'); addRow('end', 'turn-tail'); rescan(); selected(null)
+assert.ok(!get('toolbar') && !get('grip') && get('shelf'))
+get('step').click(); rescan(); selected(first)
+assert.ok(!get('size'))
+ok('turn end collapses once; history can still be reopened')
+get('follow').click(); rescan(); selected(first)
+assert.equal(get('follow').getAttribute('aria-pressed'), 'true')
+ok('enabling follow while idle does not jump away from history')
+get('next').focus(); get('next').click(); selected(second)
+assert.ok(doc.activeElement === get('next'), 'navigation retains focus after moving the toolbar')
+get('close').focus(); get('close').click(); selected(null)
+assert.ok(doc.activeElement === flow.querySelectorAll('.hm-proc-step')[1], 'closing returns focus to the selected icon')
+ok('keyboard focus survives navigation and close')
+stop()
+assert.ok(!flow.querySelector('.hm-proc-shelf,.hm-proc-toolbar,.hm-proc-grip,.hm-proc-row,.hm-proc-active'))
+ok('teardown removes controls and restores all original rows')
+
+if (failed) process.exitCode = 1

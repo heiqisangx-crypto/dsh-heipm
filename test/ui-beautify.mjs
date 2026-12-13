@@ -445,7 +445,7 @@ orphanPlugin.apply({
   effect: callback => { callback() },
 })
 await flush()
-const tableWatch = orphanObservers.find(observer => observer.targets.includes(orphanTree.body))
+const tableWatch = orphanObservers.find(observer => observer.targets.includes(orphanTree.body) && !observer.targets.includes(orphanTree.head))
 assert.ok(tableWatch, 'the entry watches the body for new tables')
 tableWatch.callback([{ addedNodes: [freshShell] }])
 await flush()
@@ -455,41 +455,26 @@ assert.equal(allToggles[0].nextElementSibling, freshShell, 'the surviving toggle
 
 console.log('ok   orphan toggles are cleaned up in their container')
 
-/* 过程抽屉里的表格不提供收起：正文每次刷新都整块重建，状态留不住，
-   索性不插按钮、让表格始终展开，也就不存在「点了时灵时不灵」。 */
+/* 切换过程行并重新扫描后，表格仍由原按钮控制。 */
 {
-  const drawerTree = makeTree()
-  const drawerObservers = []
-  const drawerPlugin = loadEntry(drawerTree, drawerObservers, { enabled: true })
-  drawerPlugin.apply({
-    locale: { register: () => () => {}, bind: () => key => key },
-    slots: { inject: (_name, callback) => callback(), register: () => () => {} },
-    effect: callback => { callback() },
-  })
+  assert.ok(!/inProcessDrawer|__heipmTableDebug/.test(ENTRY_SOURCE), 'no floating table exceptions or diagnostics')
+  const row = makeNodeLike(orphanTree, 'div', 'hm-proc-row')
+  row.setAttribute('data-chat-flow-kind', 'tool-call')
+  const shell = orphanTree.addTable(row, 4)
+  orphanTree.body.appendChild(row)
+  tableWatch.callback([{ addedNodes: [row] }])
   await flush()
-  const drawerWatch = drawerObservers.filter(observer => observer.targets.includes(drawerTree.body)).pop()
-  assert.ok(drawerWatch, 'the entry watches the body')
-
-  const holder = makeNodeLike(drawerTree, 'div', 'hm-proc-drawer-body')
-  drawerTree.body.appendChild(holder)
-  const shell = makeNodeLike(drawerTree, 'div', 'pm-table cv-table-collapsed')
-  const table = makeNodeLike(drawerTree, 'table', '')
-  table.textContent = '表头A 列1 列2'
-  shell.appendChild(table)
-  // 重建时从原正文克隆过来的按钮会残留，装饰必须把它清掉
-  const stray = makeNodeLike(drawerTree, 'button', 'hm-table-toggle')
-  stray.setAttribute('data-hm-table-toggle', '')
-  stray.setAttribute('aria-expanded', 'false')
-  holder.appendChild(stray)
-  holder.appendChild(shell)
-
-  drawerWatch.callback([{ addedNodes: [holder] }])
+  const toggle = shell.previousElementSibling
+  assert.ok(orphanTree.hasMark(toggle))
+  toggle.dispatch('click')
+  assert.ok(!shell.className.includes('cv-table-collapsed'))
+  row.classList.remove('hm-proc-row')
+  tableWatch.callback([{ addedNodes: [row] }])
   await flush()
-  assert.equal(holder.children.filter(drawerTree.hasMark).length, 0, 'no collapse toggle is inserted inside the drawer')
-  assert.ok(!shell.className.includes('cv-table-collapsed'), 'a drawer table is always expanded')
-
-  drawerWatch.callback([{ addedNodes: [holder] }])
-  await flush()
-  assert.equal(holder.children.filter(drawerTree.hasMark).length, 0, 'repeat decorations keep the drawer button-free')
-  console.log('ok   drawer tables stay expanded with no collapse button')
+  assert.equal(row.children.filter(orphanTree.hasMark).length, 1)
+  assert.equal(shell.previousElementSibling, toggle)
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  toggle.dispatch('click')
+  assert.ok(shell.className.includes('cv-table-collapsed'))
+  console.log('ok   process row tables keep their toggle and state across rescans')
 }

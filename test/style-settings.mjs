@@ -88,7 +88,7 @@ truthy('cleared colours are omitted', !themed.slice(0, themed.indexOf('}')).incl
 truthy('markdown table head uses the card colour', STYLES.includes('--hm-table-head: var(--hm-card, #262a31);'))
 truthy('markdown table hover uses the accent', STYLES.includes('--hm-table-hover: var(--hm-accent, #ff9f43);'))
 truthy('markdown table radius uses the shared radius', STYLES.includes('border-radius: var(--hm-radius, 10px);'))
-truthy('process shelf drawer uses the panel colour', PROCESS_SOURCE.includes('background:var(--hm-panel, #1b1f26)'))
+truthy('inline process panel uses the panel colour', /\.hm-proc-(active|toolbar)[^{]*\{[^}]*var\(--hm-panel, #1b1f26\)/.test(PROCESS_SOURCE))
 truthy('process shelf icons use the accent', PROCESS_SOURCE.includes('color:var(--hm-accent, #ff9f43)'))
 truthy('workspace menu accent follows the theme', SOURCE.includes('--pm-ctx-accent: var(--hm-accent, #d9730d);'))
 truthy('the selected-row text colour derives from the accent', SOURCE.includes('--pm-accent-strong: color-mix(in srgb, var(--hm-accent, #d9730d) 78%, #000);'))

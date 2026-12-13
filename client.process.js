@@ -1,4 +1,4 @@
-// 过程收纳分块：图标条 + 抽屉 + 跟随/固定。入口模块级预加载。
+// 过程收纳：保留宿主原行，只在选中行前后插入控制条和高度手柄。
 window.__ModuleLoader__.load({
   id: 'dsh-heipm',
   chunk: 'client.process.js',
@@ -17,28 +17,18 @@ window.__ModuleLoader__.load({
   const PROC_SHELF_CLASS = 'hm-proc-shelf'
   const PROC_STEP_CLASS = 'hm-proc-step'
   const PROC_SPIN_CLASS = 'hm-proc-spin'
-  const PROC_POP_CLASS = 'hm-proc-drawer'
-  const PROC_POP_HEAD_CLASS = 'hm-proc-drawer-head'
-  const PROC_DRAWER_TITLE_CLASS = 'hm-proc-drawer-title'
-  const PROC_DRAWER_META_CLASS = 'hm-proc-drawer-meta'
-  const PROC_DRAWER_BODY_CLASS = 'hm-proc-drawer-body'
   /* 每步的起止时间：只认我们亲眼看到「running → 停」的步骤，历史步骤没有这段数据。 */
   const PROC_STEP_TIMES = typeof Map === 'function' ? new Map() : null
-  /* 刚打开的抽屉不该被同一次手势里的「点外面」立刻关掉。 */
-  let PROC_DRAWER_OPENED_AT = 0
-  /* 抽屉开着时还在跑的那一步：收起宿主行会卸载正文，所以保持展开并持续重克隆。 */
-  let PROC_DRAWER_LIVE = null
-  const PROC_DRAWER_FOLLOW_PX = 48
-  const PROC_DRAWER_GEO_KEY = 'heipm:proc-drawer:geo:v1'
   const PROC_FOLLOW_KEY = 'heipm:proc-drawer:follow:v1'
-  let PROC_DRAWER_FOLLOW = readFollowState()
-  const PROC_PIN_KEY = 'heipm:proc-drawer:pin:v1'
-  let PROC_DRAWER_PINNED = readPinState()
-  const PROC_DRAWER_MIN_W = 360
-  const PROC_DRAWER_MIN_H = 220
+  const ACTIVE_CLASS = 'hm-proc-active'
+  let follow = readFollowState()
 
   const PROCESS_SHELF_CSS = `
   .hm-proc-row{display:none!important}
+  /* 宿主用 hidden=until-found 折叠整组；不改属性，卸载样式即可恢复。 */
+  [data-step-process]:has(.hm-proc-shelf,.hm-proc-active),[data-step-process-body]:has(.hm-proc-shelf,.hm-proc-active),.hm-proc-active[hidden="until-found"]{display:block!important;content-visibility:visible!important;opacity:1!important}
+  [data-step-process]:has(.hm-proc-shelf,.hm-proc-active)>:first-child:not([data-step-process-body]){display:none!important}
+  [data-step-process-body]:has(.hm-proc-shelf,.hm-proc-active){max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto}
   .hm-proc-shelf{align-items:center;align-self:flex-start;background:color-mix(in srgb, var(--hm-line, #94a3b8) 7%, transparent);border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 28%, transparent);border-radius:var(--hm-radius, 10px);display:inline-flex;flex-wrap:wrap;gap:2px;margin:2px 0 6px;max-width:100%;padding:3px 6px}
   .hm-proc-step{align-items:center;appearance:none;background:transparent;border:0;border-radius:9px;box-sizing:border-box;color:var(--hm-dim, #a8adb8);cursor:pointer;display:inline-flex;height:32px;justify-content:center;line-height:1;padding:0;width:32px}
   .hm-proc-step:hover{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 18%, transparent);color:var(--hm-accent, #ff9f43)}
@@ -49,30 +39,26 @@ window.__ModuleLoader__.load({
   .hm-proc-spin{display:block;width:16px;height:16px;box-sizing:border-box;border-radius:999px;border:2px solid color-mix(in srgb, var(--hm-accent, #ff9f43) 30%, transparent);border-top-color:var(--hm-accent, #ff9f43);animation:hm-proc-spin .7s linear infinite}
   @keyframes hm-proc-spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion: reduce){.hm-proc-spin{animation-duration:2.4s}}
-  .hm-proc-drawer-follow[aria-pressed="true"] svg{display:none}
-  .hm-proc-drawer-follow[aria-pressed="true"]::before{content:'';display:block;flex:0 0 auto;width:11px;height:11px;box-sizing:border-box;border-radius:999px;border:2px solid color-mix(in srgb, var(--hm-accent, #ff9f43) 30%, transparent);border-top-color:var(--hm-accent, #ff9f43);animation:hm-proc-spin .7s linear infinite}
-  .hm-proc-drawer{background:var(--hm-panel, #1b1f26);border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 30%, transparent);border-radius:var(--hm-radius, 10px);box-shadow:0 24px 64px rgba(0,0,0,.5);box-sizing:border-box;color:var(--hm-ink, #eceef2);display:flex;flex-direction:column;font-size:13px;line-height:1.65;overflow:hidden;position:fixed;z-index:1500}
-  .hm-proc-drawer[hidden]{display:none}
-  .hm-proc-drawer-head{align-items:center;border-bottom:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 22%, transparent);cursor:move;display:flex;flex:0 0 auto;gap:10px;padding:14px 16px;user-select:none}
-  .hm-proc-drawer-grip{background:linear-gradient(135deg, transparent 0 50%, color-mix(in srgb, var(--hm-line, #94a3b8) 50%, transparent) 50% 100%);border-bottom-right-radius:var(--hm-radius, 10px);bottom:0;cursor:nwse-resize;height:16px;position:absolute;right:0;width:16px}
-  .hm-proc-drawer-title{color:var(--hm-ink, #eceef2);font-size:14px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .hm-proc-drawer-meta{color:var(--hm-dim, #a8adb8);font-size:12px;margin-left:auto;white-space:nowrap}
-  .hm-proc-drawer-close{appearance:none;background:transparent;border:0;border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:18px;height:28px;line-height:1;padding:0;width:28px}
-  .hm-proc-drawer-close:hover{background:color-mix(in srgb, var(--hm-line, #94a3b8) 14%, transparent);color:var(--hm-ink, #eceef2)}
-  .hm-proc-drawer-nav{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:15px;height:26px;line-height:1;padding:0;width:26px}
-  .hm-proc-drawer-nav:hover:not([disabled]){border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
-  .hm-proc-drawer-nav[disabled]{cursor:default;opacity:.35}
-  .hm-proc-drawer-follow{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:12px;height:26px;line-height:1;padding:0 9px;white-space:nowrap}
-  .hm-proc-drawer-follow:hover{border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
-  .hm-proc-drawer-follow[aria-pressed="true"]{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 22%, transparent);border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 60%, transparent);color:var(--hm-accent, #ff9f43)}
-  .hm-proc-drawer-pin{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:12px;height:26px;line-height:1;padding:0 9px;white-space:nowrap}
-  .hm-proc-drawer-pin:hover{border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
-  .hm-proc-drawer-pin[aria-pressed="true"]{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 22%, transparent);border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 60%, transparent);color:var(--hm-accent, #ff9f43)}
-  .hm-proc-drawer-follow,.hm-proc-drawer-pin{align-items:center;display:inline-flex;gap:5px}
-  .hm-proc-drawer-follow svg,.hm-proc-drawer-pin svg{display:block;fill:currentColor;height:13px;width:13px}
-  .hm-proc-drawer-body{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;overflow:auto;padding:14px 16px}
-  .hm-proc-drawer-body>*{flex:1 1 auto;min-height:0;max-height:none!important;overflow:visible!important}
-  .hm-proc-drawer-body [class*="_body"],.hm-proc-drawer-body [class*="_bodyScroll"],.hm-proc-drawer-body [class*="_ioSection"],.hm-proc-drawer-body [class*="_code"]{max-height:none!important;overflow:visible!important}
+  .hm-proc-follow[data-tracking="true"] svg{display:none}
+  .hm-proc-follow[data-tracking="true"]::before{content:'';display:block;flex:0 0 auto;width:11px;height:11px;box-sizing:border-box;border-radius:999px;border:2px solid color-mix(in srgb, var(--hm-accent, #ff9f43) 30%, transparent);border-top-color:var(--hm-accent, #ff9f43);animation:hm-proc-spin .7s linear infinite}
+  .hm-proc-toolbar,.hm-proc-active{background:var(--hm-panel, #1b1f26);border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 30%, transparent);box-sizing:border-box;width:100%;min-width:0}
+  .hm-proc-toolbar{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:var(--hm-radius, 10px) var(--hm-radius, 10px) 0 0;color:var(--hm-ink, #eceef2);font-size:13px}
+  .hm-proc-active{border-top:0;border-radius:0 0 var(--hm-radius, 10px) var(--hm-radius, 10px);margin-block:0!important;padding:8px;flex:none;height:calc(20lh + 17px)!important;max-height:none!important;overflow:auto!important}
+  .hm-proc-active [data-hm-proc-heading]:is([aria-expanded="true"],:has(> button[aria-expanded="true"])){display:none!important}
+  .hm-proc-active [data-disclosure-header]:has(> [data-hm-proc-heading]:only-child[aria-expanded="true"]){display:none!important}
+  .hm-proc-title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+  .hm-proc-meta{max-width:25%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--hm-dim, #a8adb8);font-size:12px}
+  @media(max-width:540px){.hm-proc-meta{display:none}}
+  .hm-proc-close{appearance:none;background:transparent;border:0;border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:18px;height:28px;line-height:1;padding:0;width:28px}
+  .hm-proc-close:hover{background:color-mix(in srgb, var(--hm-line, #94a3b8) 14%, transparent);color:var(--hm-ink, #eceef2)}
+  .hm-proc-nav{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:15px;height:26px;line-height:1;padding:0;width:26px}
+  .hm-proc-nav:hover:not([disabled]){border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
+  .hm-proc-nav[disabled]{cursor:default;opacity:.35}
+  .hm-proc-follow{appearance:none;background:transparent;border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);border-radius:8px;color:var(--hm-dim, #a8adb8);cursor:pointer;flex:0 0 auto;font-size:12px;height:26px;line-height:1;padding:0 9px;white-space:nowrap}
+  .hm-proc-follow:hover{border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 55%, transparent);color:var(--hm-accent, #ff9f43)}
+  .hm-proc-follow[aria-pressed="true"]{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 22%, transparent);border-color:color-mix(in srgb, var(--hm-accent, #ff9f43) 60%, transparent);color:var(--hm-accent, #ff9f43)}
+  .hm-proc-follow{align-items:center;display:inline-flex;gap:5px}
+  .hm-proc-follow svg{display:block;fill:currentColor;height:13px;width:13px}
   `
 
   /* 一行算「过程」还是「正文」：只看 kind / groupPart / 内容特征，不认哈希类名。 */
@@ -144,16 +130,15 @@ window.__ModuleLoader__.load({
   }
 
   const FOLLOW_ICON = 'M8 3.4a4.6 4.6 0 1 0 0 9.2 4.6 4.6 0 0 0 0-9.2zm0 2.4a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z'
-  const PIN_ICON = 'M8 1.4a4.6 4.6 0 0 0-4.6 4.6c0 3.4 4.6 8.6 4.6 8.6s4.6-5.2 4.6-8.6A4.6 4.6 0 0 0 8 1.4zm0 2.3a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z'
 
   /* 图标在文字左边；标签单独一个 span，刷新文案时不重画图标。 */
   function appendButtonIcon(button, doc, path) {
     const icon = svgIcon(doc, path)
     const shape = icon.querySelector('path')
     if (shape) shape.setAttribute('fill-rule', 'evenodd')
-    icon.setAttribute('class', 'hm-proc-drawer-icon')
+    icon.setAttribute('class', 'hm-proc-icon')
     const label = doc.createElement('span')
-    label.className = 'hm-proc-drawer-label'
+    label.className = 'hm-proc-label'
     button.appendChild(icon)
     button.appendChild(label)
   }
@@ -187,44 +172,29 @@ window.__ModuleLoader__.load({
     return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60)
   }
 
-  /* 展开/收起靠宿主自己的控件：它不响应除非 aria-expanded 真的变了。 */
-  function processToggle(row) {
-    for (const node of row.querySelectorAll('[data-sample][aria-expanded]')) return node
-    for (const node of row.querySelectorAll(HOST_CONTRACT.rowDisclosure)) {
-      if (node.getAttribute('aria-expanded') !== null) return node
+  // 只处理工具栏取标题的那一行，正文里的折叠控件不参与。
+  function syncHeading(state, row) {
+    const heading = row?.querySelector(HOST_CONTRACT.rowDisclosure) || null
+    if (state.heading !== heading) {
+      state.heading?.removeAttribute('data-hm-proc-heading')
+      state.heading = heading
     }
-    return null
-  }
-
-  function expandProcessRow(row) {
-    const toggle = processToggle(row)
-    if (!toggle || toggle.getAttribute('aria-expanded') === 'true') return false
-    if (typeof toggle.click === 'function') toggle.click()
-    return true
-  }
-
-  function collapseProcessRow(row) {
-    const toggle = processToggle(row)
-    if (!toggle || toggle.getAttribute('aria-expanded') !== 'true') return
-    if (typeof toggle.click === 'function') toggle.click()
-  }
-
-  function detailBodyOf(row) {
-    return row.querySelector(HOST_CONTRACT.rowBody)
-      /* 上下文注入的正文是宿主新属性，不挂在通用 rowBody 上。 */
-      || row.querySelector('[data-context-injection-body]')
-      || row.querySelector('[data-sample="bash"]')
-      || row.querySelector('.ioCard')
-      || row
-  }
-
-  function later(fn) {
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => requestAnimationFrame(fn))
-      return
+    if (!row) return
+    const header = heading?.parentElement
+    const hasBody = header?.hasAttribute('data-disclosure-header') && header.nextElementSibling
+    if (!hasBody) heading?.removeAttribute('data-hm-proc-heading')
+    const toggle = heading?.hasAttribute('aria-expanded') ? heading
+      : heading?.querySelector(':scope > button[aria-expanded]') || row.querySelector('[data-sample][aria-expanded]')
+    if (!toggle) return
+    if (!state.visited.has(toggle)) {
+      state.visited.add(toggle)
+      if (toggle.getAttribute('aria-expanded') === 'false') toggle.click?.()
     }
-    setTimeout(fn, 50)
+    if (hasBody && !heading.hasAttribute('data-hm-proc-heading')) {
+      heading.setAttribute('data-hm-proc-heading', '')
+    }
   }
+
 
   /* 一步的耗时：只有「我们看着它从 running 变成结束」的步骤才有数。 */
   function stepTiming(key) {
@@ -256,242 +226,6 @@ window.__ModuleLoader__.load({
     return text.length > 48 ? '' : text
   }
 
-  function ensureProcessDrawer(doc) {
-    const existing = doc.querySelector('.' + PROC_POP_CLASS)
-    if (existing) return existing
-    const drawer = doc.createElement('aside')
-    drawer.className = PROC_POP_CLASS
-    drawer.setAttribute('role', 'dialog')
-    drawer.setAttribute('aria-label', '步骤详情')
-    drawer.setAttribute('data-plugin-ui', 'heipm:process-shelf')
-    drawer.hidden = true
-    const head = doc.createElement('div')
-    head.className = PROC_POP_HEAD_CLASS
-    const title = doc.createElement('span')
-    title.className = PROC_DRAWER_TITLE_CLASS
-    const meta = doc.createElement('span')
-    meta.className = PROC_DRAWER_META_CLASS
-    const prev = doc.createElement('button')
-    prev.type = 'button'
-    prev.className = 'hm-proc-drawer-nav hm-proc-drawer-prev'
-    prev.setAttribute('aria-label', '上一步')
-    prev.textContent = '‹'
-    prev.addEventListener('click', () => stepDrawerBy(doc, -1))
-    const stepNext = doc.createElement('button')
-    stepNext.type = 'button'
-    stepNext.className = 'hm-proc-drawer-nav hm-proc-drawer-next'
-    stepNext.setAttribute('aria-label', '下一步')
-    stepNext.textContent = '›'
-    stepNext.addEventListener('click', () => stepDrawerBy(doc, 1))
-    const follow = doc.createElement('button')
-    follow.type = 'button'
-    follow.className = 'hm-proc-drawer-follow'
-    follow.addEventListener('click', () => setDrawerFollow(doc, !PROC_DRAWER_FOLLOW))
-    appendButtonIcon(follow, doc, FOLLOW_ICON)
-    const pin = doc.createElement('button')
-    pin.type = 'button'
-    pin.className = 'hm-proc-drawer-pin'
-    pin.addEventListener('click', () => setDrawerPin(doc, !PROC_DRAWER_PINNED))
-    appendButtonIcon(pin, doc, PIN_ICON)
-    const close = doc.createElement('button')
-    close.type = 'button'
-    close.className = 'hm-proc-drawer-close'
-    close.setAttribute('aria-label', '关闭')
-    close.textContent = '×'
-    close.addEventListener('click', () => closeProcessDrawer(doc, 'close-button'))
-    head.appendChild(title)
-    head.appendChild(meta)
-    head.appendChild(prev)
-    head.appendChild(stepNext)
-    head.appendChild(follow)
-    head.appendChild(pin)
-    head.appendChild(close)
-    const body = doc.createElement('div')
-    body.className = PROC_DRAWER_BODY_CLASS
-    const grip = doc.createElement('div')
-    grip.className = 'hm-proc-drawer-grip'
-    grip.setAttribute('aria-hidden', 'true')
-    drawer.appendChild(head)
-    syncFollowButton(drawer)
-    syncPinButton(drawer)
-    drawer.appendChild(body)
-    drawer.appendChild(grip)
-    doc.body.appendChild(drawer)
-    wireDrawerMove(drawer, doc)
-    return drawer
-  }
-
-  function fillProcessDrawer(drawer, row, doc) {
-    const title = drawer.querySelector('.' + PROC_DRAWER_TITLE_CLASS)
-    const meta = drawer.querySelector('.' + PROC_DRAWER_META_CLASS)
-    const body = drawer.querySelector('.' + PROC_DRAWER_BODY_CLASS)
-    if (title) title.textContent = rowSummary(row) || '过程'
-    const parts = []
-    const tool = row.querySelector('[data-tool]')
-    if (tool) parts.push(tool.getAttribute('data-tool'))
-    const timing = stepTiming(row.getAttribute('data-chat-flow-key'))
-    if (timing && timing.end) parts.push('耗时 ' + formatStepTime(timing.end - timing.start))
-    else if (timing) parts.push('进行中')
-    const usage = turnUsageText(row)
-    if (usage) parts.push(usage)
-    if (meta) meta.textContent = parts.join(' · ')
-    const detail = detailBodyOf(row)
-    if (!body) return
-    body.textContent = ''
-    if (detail && detail !== row && typeof detail.cloneNode === 'function') {
-      const clone = detail.cloneNode(true)
-      /* 宿主给正文挂了行内 max-height/overflow（限高小窗），抽屉里要占满，清掉。 */
-      if (clone.querySelectorAll) {
-        for (const node of clone.querySelectorAll('[style]')) {
-          if (!node.style) continue
-          node.style.maxHeight = ''
-          node.style.height = ''
-          node.style.overflow = ''
-        }
-      }
-      body.appendChild(clone)
-    } else body.appendChild(doc.createTextNode('这一步没有可展开的正文'))
-    syncDrawerNav(doc)
-  }
-
-  /* 翻页：在抽屉里按顺序走上一步 / 下一步，不用回图标条一个个点。 */
-  function stepNavOrder(doc) {
-    return Array.from(doc.querySelectorAll('.' + PROC_STEP_CLASS))
-      .filter(button => button.getAttribute('data-hm-proc-id'))
-  }
-
-  function syncDrawerNav(doc) {
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (!drawer) return
-    const owner = drawer.getAttribute('data-hm-proc-owner')
-    const buttons = stepNavOrder(doc)
-    const at = buttons.findIndex(button => button.getAttribute('data-hm-proc-id') === owner)
-    const prev = drawer.querySelector('.hm-proc-drawer-prev')
-    const next = drawer.querySelector('.hm-proc-drawer-next')
-    if (prev) prev.disabled = at <= 0
-    if (next) next.disabled = at < 0 || at >= buttons.length - 1
-  }
-
-  function stepDrawerBy(doc, delta) {
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (!drawer || drawer.hidden) return
-    const owner = drawer.getAttribute('data-hm-proc-owner')
-    const buttons = stepNavOrder(doc)
-    const at = buttons.findIndex(button => button.getAttribute('data-hm-proc-id') === owner)
-    if (at < 0) return
-    const target = buttons[at + delta]
-    if (!target) return
-    const row = processRowByKey(doc, target.getAttribute('data-hm-proc-id'))
-    if (!row) return
-    /* 先清 owner：否则点回自己会被当成「再点一次」把抽屉关掉 */
-    drawer.removeAttribute('data-hm-proc-owner')
-    toggleProcessDetail(target, row, doc)
-  }
-
-  /* 抽屉是一扇独立小窗：能拖、能拉、位置和大小记住。 */
-  function readDrawerGeo() {
-    try {
-      if (typeof localStorage === 'undefined') return null
-      const raw = localStorage.getItem(PROC_DRAWER_GEO_KEY)
-      if (!raw) return null
-      const geo = JSON.parse(raw)
-      const pick = key => (Number.isFinite(Number(geo[key])) ? Number(geo[key]) : null)
-      const left = pick('left')
-      const top = pick('top')
-      const width = pick('width')
-      const height = pick('height')
-      if (left === null || top === null || width === null || height === null) return null
-      return { left, top, width, height }
-    } catch (error) {
-      return null
-    }
-  }
-
-  function saveDrawerGeo(geo) {
-    try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(PROC_DRAWER_GEO_KEY, JSON.stringify(geo))
-    } catch (error) {
-      /* 存不下就算了，下次用默认位置 */
-    }
-  }
-
-  function viewportSize(doc) {
-    const root = doc && doc.documentElement
-    const width = (root && root.clientWidth) || (typeof window !== 'undefined' && window.innerWidth) || 1200
-    const height = (root && root.clientHeight) || (typeof window !== 'undefined' && window.innerHeight) || 800
-    return { width, height }
-  }
-
-  function clampDrawerGeo(doc, geo) {
-    const view = viewportSize(doc)
-    const width = Math.min(Math.max(geo.width, PROC_DRAWER_MIN_W), Math.max(PROC_DRAWER_MIN_W, view.width - 16))
-    const height = Math.min(Math.max(geo.height, PROC_DRAWER_MIN_H), Math.max(PROC_DRAWER_MIN_H, view.height - 16))
-    return {
-      left: Math.min(Math.max(geo.left, 8), Math.max(8, view.width - width - 8)),
-      top: Math.min(Math.max(geo.top, 8), Math.max(8, view.height - height - 8)),
-      width,
-      height,
-    }
-  }
-
-  function defaultDrawerGeo(doc) {
-    const view = viewportSize(doc)
-    const width = Math.min(520, Math.max(PROC_DRAWER_MIN_W, view.width - 32))
-    const height = Math.min(Math.round(view.height * 0.72), Math.max(PROC_DRAWER_MIN_H, view.height - 32))
-    return { left: view.width - width - 24, top: Math.round((view.height - height) / 2), width, height }
-  }
-
-  function applyDrawerGeo(drawer, doc, geo) {
-    const box = clampDrawerGeo(doc, geo)
-    drawer.style.left = box.left + 'px'
-    drawer.style.top = box.top + 'px'
-    drawer.style.width = box.width + 'px'
-    drawer.style.height = box.height + 'px'
-    drawer.__hmGeo = box
-    return box
-  }
-
-  function placeDrawer(drawer, doc) {
-    applyDrawerGeo(drawer, doc, readDrawerGeo() || defaultDrawerGeo(doc))
-  }
-
-  /* 按住头部挪、按住右下角拉；松手才写一次 localStorage。 */
-  function wireDrawerMove(drawer, doc) {
-    const head = drawer.querySelector('.' + PROC_POP_HEAD_CLASS)
-    const grip = drawer.querySelector('.hm-proc-drawer-grip')
-    const begin = (event, mode) => {
-      if (!event || (typeof event.button === 'number' && event.button !== 0)) return
-      if (mode === 'move' && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return
-      const rect = drawer.getBoundingClientRect ? drawer.getBoundingClientRect() : null
-      if (!rect) return
-      if (event.preventDefault) event.preventDefault()
-      const start = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, width: rect.width, height: rect.height }
-      const move = ev => {
-        const dx = ev.clientX - start.x
-        const dy = ev.clientY - start.y
-        const next = mode === 'move'
-          ? { left: start.left + dx, top: start.top + dy, width: start.width, height: start.height }
-          : { left: start.left, top: start.top, width: start.width + dx, height: start.height + dy }
-        applyDrawerGeo(drawer, doc, next)
-      }
-      const end = () => {
-        doc.removeEventListener('mousemove', move, true)
-        doc.removeEventListener('mouseup', end, true)
-        if (drawer.__hmGeo) saveDrawerGeo(drawer.__hmGeo)
-      }
-      doc.addEventListener('mousemove', move, true)
-      doc.addEventListener('mouseup', end, true)
-    }
-    if (head && head.addEventListener) head.addEventListener('mousedown', event => begin(event, 'move'))
-    if (grip && grip.addEventListener) grip.addEventListener('mousedown', event => begin(event, 'resize'))
-  }
-
-  function processRowByKey(doc, key) {
-    if (key === null || key === undefined) return null
-    const value = String(key).replace(/["\\]/g, '\\$&')
-    return doc.querySelector(HOST_CONTRACT.flowRow + '[data-chat-flow-key="' + value + '"]')
-  }
-
   /* 「跟随」开关：状态记进 localStorage；点谁固定谁是默认行为。 */
   function readFollowState() {
     try {
@@ -511,8 +245,9 @@ window.__ModuleLoader__.load({
   }
 
   function isRunningStep(row) {
-    if (!row || typeof row.querySelector !== 'function') return false
-    return !!(row.querySelector('[data-state="running"]') || row.querySelector('[data-streaming]'))
+    if (!row) return false
+    return row.getAttribute('data-state') === 'running' || row.hasAttribute('data-streaming') && row.getAttribute('data-streaming') !== 'false'
+      || !!(row.querySelector('[data-state="running"]') || row.querySelector('[data-streaming]:not([data-streaming="false"])'))
   }
 
   /* 有正在跑的步骤就跟它；都跑完了就停在最后一步。 */
@@ -527,256 +262,118 @@ window.__ModuleLoader__.load({
     return runningIndex >= 0 ? runningIndex : last
   }
 
-  function currentStepRow(doc) {
-    const containers = flowContainers(doc)
-    for (let index = containers.length - 1; index >= 0; index -= 1) {
-      const rows = topFlowRows(containers[index])
-      if (!rows.length) continue
-      const roles = rows.map((row, at) => roleOfFlowRow(row, at === rows.length - 1))
-      const pick = pickFollowIndex(roles, rows.map(isRunningStep))
-      if (pick >= 0) return rows[pick]
-    }
-    return null
+  function text(node, value) {
+    if (node.textContent !== value) node.textContent = value
   }
 
-  function stepButtonById(doc, id) {
-    const value = String(id || '').replace(/["\\]/g, '\\$&')
-    return doc.querySelector('.' + PROC_STEP_CLASS + '[data-hm-proc-id="' + value + '"]')
-  }
+  const flowKey = row => row.getAttribute('data-chat-flow-key')
+  const turnOf = row => row.getAttribute('data-chat-turn')
+  const kindOf = row => row.getAttribute('data-chat-flow-kind')
 
-  /* 「固定」开关：开着时点外面不关窗；Esc 和 × 仍然能关。 */
-  function readPinState() {
-    try {
-      if (typeof localStorage === 'undefined') return false
-      return localStorage.getItem(PROC_PIN_KEY) === '1'
-    } catch (error) {
-      return false
-    }
-  }
-
-  function writePinState(on) {
-    try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(PROC_PIN_KEY, on ? '1' : '0')
-    } catch (error) {
-      /* 存不下就只在本页生效 */
-    }
-  }
-
-  function setButtonLabel(button, text) {
-    const label = button.querySelector('.hm-proc-drawer-label')
-    if (label) label.textContent = text
-    else button.textContent = text
-  }
-
-  function syncPinButton(drawer) {
-    const button = drawer.querySelector('.hm-proc-drawer-pin')
-    if (!button) return
-    button.setAttribute('aria-pressed', PROC_DRAWER_PINNED ? 'true' : 'false')
-    setButtonLabel(button, PROC_DRAWER_PINNED ? '已固定' : '固定')
-    button.title = PROC_DRAWER_PINNED ? '已固定：点击外面不会关闭，点此恢复' : '固定窗口：点击外面不关闭'
-  }
-
-  function setDrawerPin(doc, on) {
-    PROC_DRAWER_PINNED = !!on
-    writePinState(PROC_DRAWER_PINNED)
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (drawer) syncPinButton(drawer)
-  }
-
-  function syncFollowButton(drawer) {
-    const button = drawer.querySelector('.hm-proc-drawer-follow')
-    if (!button) return
-    button.setAttribute('aria-pressed', PROC_DRAWER_FOLLOW ? 'true' : 'false')
-    setButtonLabel(button, PROC_DRAWER_FOLLOW ? '跟随中' : '跟随')
-    button.title = PROC_DRAWER_FOLLOW ? '正在跟随当前模型步，点此关闭' : '跟随当前模型步'
-  }
-
-  /* 跟随中：当前步换了就把抽屉切过去，老步骤收回原样。 */
-  function adoptFollowStep(doc) {
-    const live = PROC_DRAWER_LIVE
-    if (!PROC_DRAWER_FOLLOW || !live) return false
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (!drawer || drawer.hidden) return false
-    const row = currentStepRow(doc)
-    if (!row || row === live.row) return false
-    const id = String(row.getAttribute('data-chat-flow-key') || '')
-    for (const other of doc.querySelectorAll('.' + PROC_STEP_CLASS + '[aria-expanded="true"]')) {
-      other.setAttribute('aria-expanded', 'false')
-    }
-    const button = stepButtonById(doc, id)
-    if (button) button.setAttribute('aria-expanded', 'true')
-    drawer.setAttribute('data-hm-proc-owner', id)
-    fillProcessDrawer(drawer, row, doc)
-    startDrawerLive(doc, drawer, row, id)
-    return true
-  }
-
-  function setDrawerFollow(doc, on) {
-    PROC_DRAWER_FOLLOW = !!on
-    writeFollowState(PROC_DRAWER_FOLLOW)
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (drawer) syncFollowButton(drawer)
-    if (PROC_DRAWER_FOLLOW) adoptFollowStep(doc)
-  }
-
-  function stopDrawerLive(collapse) {
-    const live = PROC_DRAWER_LIVE
-    PROC_DRAWER_LIVE = null
-    if (!live) return
-    if (live.observer && typeof live.observer.disconnect === 'function') live.observer.disconnect()
-    if (live.timer) clearTimeout(live.timer)
-    if (collapse && live.row && live.row.isConnected) collapseProcessRow(live.row)
-  }
-
-  /* 只盯当前这一步的正文，别的行动了不关我们的事。 */
-  function watchLiveRow(live) {
-    if (live.observer && typeof live.observer.disconnect === 'function') live.observer.disconnect()
-    live.observer = null
-    if (typeof MutationObserver !== 'function' || !live.row) return
-    const detail = detailBodyOf(live.row)
-    const target = detail && detail !== live.row ? detail : live.row
-    live.target = target
-    live.observer = new MutationObserver(() => scheduleDrawerRefresh())
-    live.observer.observe(target, { childList: true, subtree: true, characterData: true })
-  }
-
-  function scheduleDrawerRefresh() {
-    const live = PROC_DRAWER_LIVE
-    if (!live || live.timer) return
-    live.timer = setTimeout(() => {
-      live.timer = 0
-      if (PROC_DRAWER_LIVE !== live) return
-      refreshOpenDrawer()
-    }, 120)
-  }
-
-  /* 重克隆会重置滚动：原本贴底就继续跟，否则留在原地。 */
-  function refreshOpenDrawer() {
-    const live = PROC_DRAWER_LIVE
-    if (!live) return
-    if (PROC_DRAWER_FOLLOW && adoptFollowStep(live.doc)) return
-    const doc = live.doc
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (!drawer || drawer.hidden) {
-      stopDrawerLive(true)
-      return
-    }
-    if (!live.row || !live.row.isConnected) {
-      const row = processRowByKey(doc, live.key)
-      if (!row) return
-      live.row = row
-      expandProcessRow(row)
-    }
-    const detail = detailBodyOf(live.row)
-    if (detail === live.row) {
-      /* 正文还没挂上：先展开等它，短暂等待期间不动抽屉，免得闪一下占位文案。 */
-      expandProcessRow(live.row)
-      if (live.fillCount > 0 && live.waitTicks < 10) {
-        live.waitTicks += 1
-        scheduleDrawerRefresh()
-        return
+  function createControls(state, doc) {
+    const bar = doc.createElement('div')
+    bar.className = 'hm-proc-toolbar'
+    bar.setAttribute('role', 'group')
+    bar.setAttribute('aria-label', '过程详情')
+    const add = (name, label, action) => {
+      const node = doc.createElement(action ? 'button' : 'span')
+      node.className = 'hm-proc-' + name
+      if (action) {
+        node.type = 'button'
+        node.setAttribute('aria-label', label)
+        node.title = label
+        node.addEventListener('click', action)
       }
-    } else live.waitTicks = 0
-    const target = detail === live.row ? live.row : detail
-    if (target !== live.target) watchLiveRow(live)
-    const body = drawer.querySelector('.' + PROC_DRAWER_BODY_CLASS)
-    if (!body) return
-    const before = body.scrollTop || 0
-    const atBottom = body.scrollHeight - before - body.clientHeight <= PROC_DRAWER_FOLLOW_PX
-    fillProcessDrawer(drawer, live.row, doc)
-    live.fillCount += 1
-    if (live.forceBottom) {
-      live.forceBottom = false
-      body.scrollTop = body.scrollHeight
-    } else {
-      body.scrollTop = atBottom ? body.scrollHeight : before
+      bar.appendChild(node)
+      return node
+    }
+    state.bar = bar
+    state.prev = add('prev', '上一步', () => navigate(state, -1))
+    state.next = add('next', '下一步', () => navigate(state, 1))
+    for (const button of [state.prev, state.next]) button.classList.add('hm-proc-nav')
+    state.prev.textContent = '‹'
+    state.next.textContent = '›'
+    state.title = add('title')
+    state.meta = add('meta')
+    state.follow = add('follow', '跟随当前模型步', () => setFollow(state, !follow))
+    appendButtonIcon(state.follow, doc, FOLLOW_ICON)
+    add('close', '收起', () => selectRow(state, null)).textContent = '×'
+  }
+
+  function setFollow(state, on) {
+    follow = !!on
+    writeFollowState(follow)
+    if (state && state.row) selectRow(state, follow && state.turn && state.latest || state.row)
+    return follow
+  }
+
+  function navigate(state, delta) {
+    const row = state.steps[state.steps.indexOf(state.row) + delta]
+    if (!row) return
+    selectRow(state, row, true)
+    state.bar.scrollIntoView?.({ block: 'nearest' })
+  }
+
+  function updateControls(state, row) {
+    const at = state.steps.indexOf(row)
+    state.prev.disabled = at <= 0
+    state.next.disabled = at >= state.steps.length - 1
+    state.follow.setAttribute('aria-pressed', String(follow))
+    state.follow.setAttribute('data-tracking', String(follow && !!state.turn))
+    text(state.follow.querySelector('.hm-proc-label'), follow && state.turn ? '跟随中' : '跟随')
+    text(state.title, rowSummary(row) || '过程')
+    state.title.title = state.heading?.textContent?.trim() || state.title.textContent
+    const parts = []
+    const tool = row.querySelector('[data-tool]')
+    if (tool) parts.push(tool.getAttribute('data-tool'))
+    const timing = stepTiming(row.getAttribute('data-chat-flow-key'))
+    if (timing && timing.end) parts.push('耗时 ' + formatStepTime(timing.end - timing.start))
+    else if (timing) parts.push('进行中')
+    const usage = turnUsageText(row)
+    if (usage) parts.push(usage)
+    text(state.meta, parts.join(' · '))
+  }
+
+  function selectRow(state, row, manual = false) {
+    const old = state.row
+    const focused = old?.ownerDocument.activeElement
+    const control = focused && state.bar.contains(focused)
+    if (manual && state.turn && follow && row && !(row === state.latest && isRunningStep(row))) {
+      follow = false
+      writeFollowState(false)
+    }
+    if (old && old !== row) {
+      old.classList.remove(ACTIVE_CLASS)
+      if (state.steps.includes(old)) old.classList.add(PROC_ROW_CLASS)
+      if (state.button) state.button.setAttribute('aria-expanded', 'false')
+    }
+    state.row = row
+    if (!row) {
+      syncHeading(state, null)
+      state.bar?.remove()
+      if (control) state.button?.focus?.({ preventScroll: true })
+      state.button = null
+      return
+    }
+    if (!state.bar) createControls(state, row.ownerDocument)
+    state.button = state.buttons.get(flowKey(row))
+    if (state.button) state.button.setAttribute('aria-expanded', 'true')
+    if (row.classList.contains(PROC_ROW_CLASS)) row.classList.remove(PROC_ROW_CLASS)
+    if (!row.classList.contains(ACTIVE_CLASS)) row.classList.add(ACTIVE_CLASS)
+    const parent = row.parentNode
+    if (row.previousElementSibling !== state.bar) parent.insertBefore(state.bar, row)
+    syncHeading(state, row)
+    updateControls(state, row)
+    if (control && (focused.disabled || focused !== row.ownerDocument.activeElement)) {
+      const target = focused.disabled ? state.button : focused
+      target?.focus?.({ preventScroll: true })
     }
   }
 
-  function startDrawerLive(doc, drawer, row, id) {
-    if (PROC_DRAWER_LIVE) stopDrawerLive(true)
-    const live = {
-      doc,
-      drawer,
-      row,
-      id,
-      key: row.getAttribute('data-chat-flow-key'),
-      observer: null,
-      target: null,
-      timer: 0,
-      fillCount: 0,
-      waitTicks: 0,
-      forceBottom: true,
-    }
-    PROC_DRAWER_LIVE = live
-    watchLiveRow(live)
-    refreshOpenDrawer()
-  }
-
-  function closeProcessDrawer(doc, reason) {
-    const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-    if (!drawer || drawer.hidden) return
-    /* 打开后一小段窗口内，非显式关闭一律忽略（防同一手势里被当成「点外面」）。 */
-    if ((reason === 'outside' || reason === 'toggle-same') && Date.now() - PROC_DRAWER_OPENED_AT < 250) {
-      if (typeof window !== 'undefined' && window.__heipmProc) {
-        window.__heipmProc.lastBlockedClose = { reason: reason, at: Date.now() }
-      }
-      return
-    }
-    /* 诊断：记下是谁把抽屉关掉的，别靠猜。 */
-    if (typeof window !== 'undefined' && window.__heipmProc) {
-      window.__heipmProc.lastClose = { reason: reason || 'unknown', at: Date.now() }
-    }
-    if (reason !== 'dispose' && typeof console !== 'undefined') {
-      console.warn('[heipm-proc] drawer closed:', reason || 'unknown')
-    }
-    /* 关掉抽屉就不再跟踪这一步，顺手把它收回原样。 */
-    stopDrawerLive(reason !== 'dispose')
-    drawer.hidden = true
-    drawer.removeAttribute('data-hm-proc-owner')
-    for (const button of doc.querySelectorAll('.' + PROC_STEP_CLASS + '[aria-expanded="true"]')) {
-      button.setAttribute('aria-expanded', 'false')
-    }
-  }
-
-  /* 先开抽屉、再补内容：中间不经过「关闭」，避免一闪即关。 */
-  function toggleProcessDetail(button, row, doc) {
-    const drawer = ensureProcessDrawer(doc)
-    const id = button.getAttribute('data-hm-proc-id')
-    if (!drawer.hidden && drawer.getAttribute('data-hm-proc-owner') === id) {
-      closeProcessDrawer(doc, 'toggle-same')
-      return
-    }
-    /* 跟随中点开了别的步：只有点的正好是正在跑的当前步才继续跟随。 */
-    if (PROC_DRAWER_FOLLOW && !(isRunningStep(row) && row === currentStepRow(doc))) {
-      setDrawerFollow(doc, false)
-    }
-    for (const other of doc.querySelectorAll('.' + PROC_STEP_CLASS + '[aria-expanded="true"]')) {
-      other.setAttribute('aria-expanded', 'false')
-    }
-    button.setAttribute('aria-expanded', 'true')
-    drawer.setAttribute('data-hm-proc-owner', id)
-    PROC_DRAWER_OPENED_AT = Date.now()
-    placeDrawer(drawer, doc)
-    fillProcessDrawer(drawer, row, doc)
-    drawer.hidden = false
-    /* 详情是「点开才挂载」的：借宿主开关把正文挂上，抽屉开着期间保持展开。 */
-    if (!expandProcessRow(row)) {
-      stopDrawerLive(true)
-      return
-    }
-    const fill = attempt => {
-      if (drawer.hidden || !row.isConnected) return
-      const body = detailBodyOf(row)
-      if (body === row && attempt < 2) {
-        setTimeout(() => fill(attempt + 1), 120)
-        return
-      }
-      fillProcessDrawer(drawer, row, doc)
-      /* 不收起：收起会卸载正文，后面就没有可跟踪的更新源（行本身是 display:none）。 */
-      startDrawerLive(doc, drawer, row, id)
-    }
-    later(() => fill(0))
+  function toggleProcessDetail(state, button) {
+    const key = button.getAttribute('data-hm-proc-id')
+    const row = state.steps.find(item => flowKey(item) === key)
+    if (row) selectRow(state, state.row === row ? null : row, true)
   }
 
   /* 运行中的一步：图标换成旋转圈；跑完换回原图标。 */
@@ -796,21 +393,7 @@ window.__ModuleLoader__.load({
     if (running) button.appendChild(stepSpinner(doc))
   }
 
-  /* 按 key 找回每组按钮对应的行，再据此刷新圈。 */
-  function syncShelfRunning(container, rows) {
-    const buttons = container.querySelectorAll('.' + PROC_STEP_CLASS)
-    if (!buttons.length) return
-    const byKey = typeof Map === 'function' ? new Map() : null
-    for (const row of rows) {
-      if (byKey) byKey.set(row.getAttribute('data-chat-flow-key'), row)
-    }
-    for (const button of buttons) {
-      const row = byKey ? byKey.get(button.getAttribute('data-hm-proc-id')) : null
-      syncStepRunning(button, !!(row && isRunningStep(row)), container.ownerDocument)
-    }
-  }
-
-  function shelfButton(row, doc) {
+  function shelfButton(row, doc, state) {
     const button = doc.createElement('button')
     button.type = 'button'
     button.className = PROC_STEP_CLASS
@@ -827,17 +410,16 @@ window.__ModuleLoader__.load({
         if (typeof event.preventDefault === 'function') event.preventDefault()
         if (typeof event.stopPropagation === 'function') event.stopPropagation()
       }
-      toggleProcessDetail(button, row, doc)
+      toggleProcessDetail(state, button)
     })
     return button
   }
 
   /* 步骤从「运行中」变成「结束」时记下耗时；挂载时就已结束的历史步骤不编数据。 */
-  function trackStepTiming(row) {
+  function trackStepTiming(row, running) {
     if (!PROC_STEP_TIMES) return
     const key = row.getAttribute('data-chat-flow-key')
     if (key === null || key === undefined) return
-    const running = !!(row.querySelector('[data-state="running"]') || row.querySelector('[data-streaming]'))
     const now = Date.now()
     const entry = PROC_STEP_TIMES.get(key)
     if (!entry) {
@@ -854,23 +436,23 @@ window.__ModuleLoader__.load({
     if (!entry.end) entry.end = now
   }
 
-  function decorateProcessShelf(first, members, doc) {
+  function decorateProcessShelf(first, members, doc, state) {
     const parent = first.parentNode
-    if (!parent) return 0
-    for (const row of members) row.classList.add(PROC_ROW_CLASS)
-    const keys = members.map(row => row.getAttribute('data-chat-flow-key')).join('|')
     let shelf = first.previousElementSibling
-    if (!shelf || shelf.getAttribute(PROC_SHELF_ATTR) === null) {
+    if (shelf && shelf === state.bar) shelf = shelf.previousElementSibling
+    if (!shelf || !shelf.hasAttribute(PROC_SHELF_ATTR)) {
       shelf = doc.createElement('div')
       shelf.className = PROC_SHELF_CLASS
       shelf.setAttribute(PROC_SHELF_ATTR, '')
-      parent.insertBefore(shelf, first)
+      parent.insertBefore(shelf, first.previousElementSibling === state.bar ? state.bar : first)
     }
-    if (shelf.getAttribute('data-hm-proc-keys') === keys) return 0
-    shelf.setAttribute('data-hm-proc-keys', keys)
-    shelf.textContent = ''
-    for (const row of members) shelf.appendChild(shelfButton(row, doc))
-    return 1
+    const keys = JSON.stringify(members.map(flowKey))
+    if (shelf.getAttribute('data-hm-proc-keys') !== keys) {
+      shelf.setAttribute('data-hm-proc-keys', keys)
+      shelf.textContent = ''
+      for (const row of members) shelf.appendChild(shelfButton(row, doc, state))
+    }
+    return shelf
   }
 
   function topFlowRows(container) {
@@ -902,71 +484,77 @@ window.__ModuleLoader__.load({
     return found
   }
 
-  /* 每行的归类只在第一次算；只有最后一行（还在流式长）每次重算。 */
-  const PROCESS_ROLES = typeof WeakMap === 'function' ? new WeakMap() : null
-  const PROCESS_KEYS = typeof WeakMap === 'function' ? new WeakMap() : null
-
-  function roleOfFlowRow(row, last) {
-    if (!last && PROCESS_ROLES && PROCESS_ROLES.has(row)) return PROCESS_ROLES.get(row)
-    const role = classifyFlowRow(describeFlowRow(row))
-    if (PROCESS_ROLES) PROCESS_ROLES.set(row, role)
-    return role
+  /* 记住整轮，而不是把单个工具 running 消失当作结束。 */
+  function syncTurn(state, rows, roles, running) {
+    const latest = pickFollowIndex(roles, running)
+    state.latest = rows[latest] || null
+    let selected = state.row && state.steps.find(row => flowKey(row) === flowKey(state.row))
+    const boundary = rows.findLastIndex(row => kindOf(row) === 'turn-tail' || kindOf(row) === 'user')
+    const lastRunning = running.lastIndexOf(true)
+    const ended = state.turn && rows.some((row, at) => {
+      if (kindOf(row) !== 'turn-tail') return false
+      if (state.turn.id != null && turnOf(row) != null) return turnOf(row) === state.turn.id
+      const start = rows.findIndex(item => flowKey(item) === state.turn.key)
+      return start >= 0 && at > start
+    })
+    if (ended) {
+      selected = null
+      state.turn = null
+    }
+    if (lastRunning > boundary && latest > boundary) {
+      const id = turnOf(rows[lastRunning])
+      if (!state.turn || state.turn.id !== id) {
+        state.turn = { id, key: flowKey(rows[lastRunning]) }
+        selected = state.latest
+      }
+    }
+    if (selected && follow && state.turn && state.latest) selected = state.latest
+    if (state.row || selected) selectRow(state, selected || null)
   }
 
-  function decorateFlowContainer(container) {
+  function decorateFlowContainer(container, state, cache) {
     const doc = container.ownerDocument
     const rows = topFlowRows(container)
-    if (!rows.length) return 0
-    const roles = rows.map((row, index) => roleOfFlowRow(row, index === rows.length - 1))
-    /* 计时要在「签名没变」的提前返回之前做，否则步骤跑完了也拿不到结束时间。 */
-    for (let index = 0; index < rows.length; index += 1) {
-      if (roles[index] === 'process') trackStepTiming(rows[index])
-    }
-    /* 签名不变时下面会提前返回，圈要在这里刷新，跑完才能停。 */
-    syncShelfRunning(container, rows)
-    const signature = rows.map(row => row.getAttribute('data-chat-flow-key')).join('|') + '#' + roles.join(',')
-    /* React 重建行后旧元素会丢 class，所以「签名没变」也得确认隐藏还在，不能直接跳过。 */
-    const settled = roles.every((role, index) => role === 'prose' || rows[index].classList.contains(PROC_ROW_CLASS))
-    if (settled && PROCESS_KEYS && PROCESS_KEYS.get(container) === signature) return 0
-    const groups = planProcessGroups(roles)
-    const live = new Set()
-    let created = 0
-    for (let index = 0; index < rows.length; index += 1) {
-      if (roles[index] !== 'skip') continue
-      live.add(rows[index])
-      rows[index].classList.add(PROC_ROW_CLASS)
-    }
-    for (const group of groups) {
-      const members = group.map(index => rows[index])
-      for (const row of members) {
-        live.add(row)
-        row.classList.add(PROC_ROW_CLASS)
+    /* 长会话不重复遍历历史正文；宿主更新单行时只失效该行。 */
+    const info = rows.map(row => {
+      if (!cache.has(row)) {
+        const role = classifyFlowRow(describeFlowRow(row))
+        cache.set(row, { role, running: isRunningStep(row), title: role === 'process' ? rowSummary(row) || '过程' : '' })
       }
-      created += decorateProcessShelf(members[0], members, doc)
-    }
-    for (const row of container.querySelectorAll('.' + PROC_ROW_CLASS)) {
-      if (!live.has(row)) row.classList.remove(PROC_ROW_CLASS)
+      return cache.get(row)
+    })
+    const roles = info.map(item => item.role)
+    const running = info.map(item => item.running)
+    state.steps = rows.filter((row, index) => roles[index] === 'process')
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]
+      if (roles[index] === 'process') trackStepTiming(row, running[index])
+      const hidden = roles[index] !== 'prose' && row !== state.row
+      if (hidden !== row.classList.contains(PROC_ROW_CLASS)) row.classList.toggle(PROC_ROW_CLASS, hidden)
     }
     const keep = new Set()
-    for (const group of groups) keep.add(rows[group[0]].getAttribute('data-chat-flow-key'))
-    for (const shelf of container.querySelectorAll('[' + PROC_SHELF_ATTR + ']')) {
-      const keys = String(shelf.getAttribute('data-hm-proc-keys') || '')
-      const firstKey = keys ? keys.split('|')[0] : ''
-      if (!keep.has(firstKey)) {
-        shelf.remove()
-        continue
-      }
-      const next = shelf.nextElementSibling
-      if (!next || !next.classList || !next.classList.contains(PROC_ROW_CLASS)) shelf.remove()
+    for (const group of planProcessGroups(roles)) {
+      const members = group.map(index => rows[index])
+      keep.add(decorateProcessShelf(members[0], members, doc, state))
     }
-    if (PROCESS_KEYS) PROCESS_KEYS.set(container, signature)
-    return created
-  }
-
-  function decorateProcessShelves(root) {
-    let created = 0
-    for (const container of flowContainers(root)) created += decorateFlowContainer(container)
-    return created
+    for (const shelf of container.querySelectorAll('[' + PROC_SHELF_ATTR + ']')) {
+      if (!keep.has(shelf)) shelf.remove()
+    }
+    state.buttons = new Map()
+    for (const button of container.querySelectorAll('.' + PROC_STEP_CLASS)) {
+      state.buttons.set(button.getAttribute('data-hm-proc-id'), button)
+    }
+    for (const row of state.steps) {
+      const button = state.buttons.get(flowKey(row))
+      if (!button) continue
+      const { running, title } = cache.get(row)
+      syncStepRunning(button, running, doc)
+      if (button.title !== title) {
+        button.title = title
+        button.setAttribute('aria-label', title)
+      }
+    }
+    syncTurn(state, rows, roles, running)
   }
 
   function installProcessShelfStyles(doc) {
@@ -993,13 +581,20 @@ window.__ModuleLoader__.load({
     const dropStyles = installProcessShelfStyles(doc)
     let scheduled = false
     let stopped = false
+    const flows = new Map()
+    let cache = new WeakMap()
     const run = () => {
       scheduled = false
       if (stopped) return
-      decorateProcessShelves(doc)
-      if (PROC_DRAWER_LIVE) {
-        if (PROC_DRAWER_FOLLOW) adoptFollowStep(doc)
-        scheduleDrawerRefresh()
+      const containers = flowContainers(doc)
+      for (const [container, state] of flows) {
+        if (containers.includes(container)) continue
+        selectRow(state, null)
+        flows.delete(container)
+      }
+      for (const container of containers) {
+        if (!flows.has(container)) flows.set(container, { visited: new WeakSet() })
+        decorateFlowContainer(container, flows.get(container), cache)
       }
     }
     const schedule = () => {
@@ -1010,98 +605,70 @@ window.__ModuleLoader__.load({
     }
     const observer = new MutationObserver(records => {
       for (const record of records) {
-        if (record.type === 'attributes') {
+        const target = record.target.nodeType === 1 ? record.target : record.target.parentElement
+        if (record.attributeName === 'class' && !target?.matches(HOST_CONTRACT.flowRow)) continue
+        const row = target?.closest(HOST_CONTRACT.flowRow)
+        if (row) {
+          cache.delete(row)
           schedule()
-          return
+          continue
         }
+        if (record.removedNodes.length) schedule()
         for (const node of record.addedNodes) {
-          if (node.nodeType !== 1) continue
-          const marked = node.getAttribute && node.getAttribute('data-chat-flow-key') !== null
-          const holds = node.querySelector && node.querySelector(HOST_CONTRACT.flowRow)
-          if (marked || holds) {
-            schedule()
-            return
-          }
-        }
-        if (record.removedNodes.length) {
-          schedule()
-          return
+          if (node.nodeType === 1 && (node.matches(HOST_CONTRACT.flowRow) || node.querySelector(HOST_CONTRACT.flowRow))) schedule()
         }
       }
     })
     observer.observe(doc.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-state', 'data-streaming', 'data-expanded'],
+      childList: true, subtree: true, attributes: true, characterData: true,
+      attributeFilter: ['class', 'data-state', 'data-streaming', 'data-expanded', 'data-expandable', 'data-chat-flow-key', 'data-chat-flow-kind', 'data-chat-group-part', 'data-chat-turn'],
     })
-    /* 点外面关闭回来了；刚打开的 250ms 内不算数（closeProcessDrawer 里挡）。 */
-    const onPointerDown = event => {
-      const target = event && event.target
-      if (target && target.closest && (target.closest('.' + PROC_STEP_CLASS) || target.closest('.' + PROC_POP_CLASS))) return
-      if (PROC_DRAWER_PINNED) return
-      closeProcessDrawer(doc, 'outside')
-    }
     const onKeyDown = event => {
-      if (!event) return
-      if (event.key === 'Escape') { closeProcessDrawer(doc, 'escape'); return }
-      /* 抽屉开着时 ←/→ 翻步，和标题栏两个按钮等价。 */
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-        if (!drawer || drawer.hidden) return
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+      for (const [container, state] of flows) {
+        if (!state.row || !container.contains(event.target)) continue
+        if (!event.target.closest('.hm-proc-shelf, .hm-proc-toolbar')) continue
+        if (event.key === 'Escape') selectRow(state, null)
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') navigate(state, event.key === 'ArrowLeft' ? -1 : 1)
+        else return
         event.preventDefault()
-        stepDrawerBy(doc, event.key === 'ArrowLeft' ? -1 : 1)
+        return
       }
     }
-    doc.addEventListener('mousedown', onPointerDown, true)
-    doc.addEventListener('keydown', onKeyDown, true)
-    /* 诊断面：页面里量「收纳了几组、藏了几行」，比肉眼猜可靠。 */
+    doc.addEventListener('keydown', onKeyDown)
+    const current = () => Array.from(flows.values()).find(state => state.row)
     if (typeof window !== 'undefined') {
       window.__heipmProc = {
         report: () => ({
-          build: 'a2.8',
+          build: 'inline',
           flows: doc.querySelectorAll(HOST_CONTRACT.chatFlow).length,
           rows: doc.querySelectorAll(HOST_CONTRACT.flowRow).length,
           shelves: doc.querySelectorAll('[' + PROC_SHELF_ATTR + ']').length,
           steps: doc.querySelectorAll('.' + PROC_STEP_CLASS).length,
           hidden: doc.querySelectorAll('.' + PROC_ROW_CLASS).length,
           timed: PROC_STEP_TIMES ? PROC_STEP_TIMES.size : 0,
-          live: PROC_DRAWER_LIVE ? PROC_DRAWER_LIVE.fillCount : 0,
-          follow: PROC_DRAWER_FOLLOW,
-          pinned: PROC_DRAWER_PINNED,
+          active: current() ? flowKey(current().row) : null,
+          follow,
         }),
-        rescan: () => run(),
-        refreshDrawer: () => refreshOpenDrawer(),
-        setFollow: on => { setDrawerFollow(doc, on); return PROC_DRAWER_FOLLOW },
-        setPin: on => { setDrawerPin(doc, on); return PROC_DRAWER_PINNED },
-        dumpDrawer: () => {
-          const body = doc.querySelector('.' + PROC_DRAWER_BODY_CLASS)
-          const child = body && body.firstElementChild
-          return {
-            child: child ? String(child.className) : null,
-            height: child && child.getBoundingClientRect ? Math.round(child.getBoundingClientRect().height) : 0,
-            html: body ? String(body.innerHTML || '').slice(0, 240) : '',
-          }
-        },
+        rescan: () => { cache = new WeakMap(); run() },
+        setFollow: on => setFollow(current(), on),
       }
     }
     run()
     return () => {
       stopped = true
       observer.disconnect()
-      doc.removeEventListener('mousedown', onPointerDown, true)
-      doc.removeEventListener('keydown', onKeyDown, true)
+      doc.removeEventListener('keydown', onKeyDown)
       if (typeof window !== 'undefined' && window.__heipmProc) delete window.__heipmProc
-      closeProcessDrawer(doc, 'dispose')
-      const drawer = doc.querySelector('.' + PROC_POP_CLASS)
-      if (drawer) drawer.remove()
+      for (const state of flows.values()) selectRow(state, null)
+      flows.clear()
       for (const shelf of doc.querySelectorAll('[' + PROC_SHELF_ATTR + ']')) shelf.remove()
       for (const row of doc.querySelectorAll('.' + PROC_ROW_CLASS)) row.classList.remove(PROC_ROW_CLASS)
       dropStyles()
     }
   }
 
-      return { createProcessShelf, classifyFlowRow, describeFlowRow, detailBodyOf, planProcessGroups, pickFollowIndex, PROCESS_SHELF_CSS }
+      return { createProcessShelf, classifyFlowRow, describeFlowRow, planProcessGroups, pickFollowIndex, PROCESS_SHELF_CSS }
     }
 
     return { createProcessShelfModule }
