@@ -84,7 +84,8 @@ export function apply(ctx) {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
       path: ROUTE,
-      handler: (req, res) => handle(ctx, req, res),
+      auth: 'required',
+      handler: (req, res, peer) => handle(ctx, req, res, peer),
     }), 'dsh-heipm: HTTP route')
     trace('route 1 registered')
   } catch (error) {
@@ -94,7 +95,8 @@ export function apply(ctx) {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
       path: ROUTE_ASSET,
-      handler: (req, res) => serveQuestAsset(ctx, req, res),
+      auth: 'required',
+      handler: (req, res, peer) => serveQuestAsset(ctx, req, res, peer),
     }), 'dsh-heipm: evidence asset route')
     trace('route 2 registered')
   } catch (error) {
@@ -192,6 +194,7 @@ export const __test = {
   scaffold,
   syncTemplates,
   handle,
+  serveQuestAsset,
   migrateProcedures,
   refreshScope,
   stampScope,
@@ -213,8 +216,8 @@ export const __test = {
   THEME_COLOR_KEYS,
 }
 
-async function handle(ctx, req, res) {
-  if (reject(ctx, req)) {
+async function handle(ctx, req, res, peer) {
+  if (reject(ctx, req, peer)) {
     send(res, 403, { ok: false, error: 'Forbidden' })
     return
   }
@@ -414,7 +417,11 @@ const ASSET_TYPES = {
 }
 
 /** 图片按项目隔离：先落到库里的项目根，再拒绝逃出项目根的路径。 */
-async function serveQuestAsset(ctx, req, res) {
+async function serveQuestAsset(ctx, req, res, peer) {
+  if (reject(ctx, req, peer)) {
+    send(res, 403, { ok: false, error: 'Forbidden' })
+    return
+  }
   // 不走 ctx.fs：它只认已授权路径，跨项目读图会直接抛错，表现成空的 400 响应。
   // 隔离靠"路径必须落在项目根内 + 扩展名白名单 + 体积上限"，不靠 fs 服务的授权表。
   let query
@@ -468,20 +475,8 @@ async function serveQuestAsset(ctx, req, res) {
   }
 }
 
-function questAssetAllowed(req) {
-  let url
-  try {
-    url = new URL(req.url || '/', 'http://local')
-  } catch {
-    return false
-  }
-  if (url.pathname !== ROUTE_ASSET) return false
-  return Boolean(ASSET_TYPES[path.extname(String(url.searchParams.get('p') || '')).toLowerCase()])
-}
-function reject(ctx, req) {
+function reject(ctx, req, peer) {
   const headers = req.headers || {}
-  // 证据里的 ![](相对路径) 由浏览器以 GET 图片形式取，同样要过来源校验。
-  if (req.method === 'GET' && questAssetAllowed(req)) return false
   const host = String(headers.host || '')
   if (!host) return true
 
@@ -497,31 +492,14 @@ function reject(ctx, req) {
     }
   }
 
-  const connection = ctx.get('connection')
-  if (connection && typeof connection.requestRejection === 'function') {
-    try {
-      const result = connection.requestRejection(req)
-      if (result) return true
-    } catch {
-      return true
-    }
-    return false
-  }
-
+  if (peer !== undefined) return peer?.principal?.kind !== 'owner'
+  // 旧宿主不传 Peer，由 Connection 校验。
   try {
-    return !isLoopback(new URL(`http://${host}`).hostname)
+    const connection = ctx.get('connection')
+    return typeof connection?.requestRejection !== 'function' || Boolean(connection.requestRejection(req))
   } catch {
     return true
   }
-}
-
-function isLoopback(hostname) {
-  const value = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
-  if (value === 'localhost' || value.endsWith('.localhost')) return true
-  if (value === '::1') return true
-  const parts = value.split('.')
-  return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part))
-    && Number(parts[0]) === 127 && parts.every(part => Number(part) <= 255)
 }
 
 async function readJson(req) {

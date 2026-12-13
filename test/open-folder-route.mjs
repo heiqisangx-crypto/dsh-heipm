@@ -37,8 +37,18 @@ function response() {
   }
 }
 
+const current = { get: name => name === 'workspaceRegistry' ? { list: () => [] } : null }
 const ctx = {
-  get: name => (name === 'workspaceRegistry' ? { list: () => [] } : null),
+  get: name => name === 'connection' ? { requestRejection: () => null } : current.get(name),
+}
+const owner = { principal: { kind: 'owner' } }
+for (const [label, peer, status] of [['owner', owner, 404], ['missing', undefined, 403], ['other', { principal: { kind: 'guest' } }, 403]]) {
+  const api = response()
+  await handle(current, request({ action: 'open-folder' }), api, peer)
+  equal(`API ${label}`, api.statusCode, status)
+  const asset = response()
+  await __test.serveQuestAsset(current, { method: 'GET', url: '/dsh-heipm/asset?p=a.png', headers: { host: 'localhost' } }, asset, peer)
+  equal(`asset ${label}`, asset.statusCode, peer === owner ? 400 : 403)
 }
 
 const res = response()
