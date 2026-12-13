@@ -43,7 +43,8 @@ window.__ModuleLoader__.load({
   .hm-proc-follow[data-tracking="true"]::before{content:'';display:block;flex:0 0 auto;width:11px;height:11px;box-sizing:border-box;border-radius:999px;border:2px solid color-mix(in srgb, var(--hm-accent, #ff9f43) 30%, transparent);border-top-color:var(--hm-accent, #ff9f43);animation:hm-proc-spin .7s linear infinite}
   .hm-proc-toolbar,.hm-proc-active{background:var(--hm-panel, #1b1f26);border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 30%, transparent);box-sizing:border-box;width:100%;min-width:0}
   .hm-proc-toolbar{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:var(--hm-radius, 10px) var(--hm-radius, 10px) 0 0;color:var(--hm-ink, #eceef2);font-size:13px}
-  .hm-proc-active{border-top:0;border-radius:0 0 var(--hm-radius, 10px) var(--hm-radius, 10px);margin-block:0!important;padding:8px;flex:none;height:calc(20lh + 17px)!important;max-height:none!important;overflow:auto!important}
+  .hm-proc-active{border-top:0;border-radius:0 0 var(--hm-radius, 10px) var(--hm-radius, 10px);margin-block:0!important;padding:8px;flex:none;height:calc(20lh + 17px)!important;max-height:none;overflow:auto!important}
+  .hm-proc-toolbar[data-sliding],.hm-proc-toolbar[data-sliding]+.hm-proc-active{overflow:hidden!important;min-height:0!important}
   .hm-proc-active [data-hm-proc-heading]:is([aria-expanded="true"],:has(> button[aria-expanded="true"])){display:none!important}
   .hm-proc-active [data-disclosure-header]:has(> [data-hm-proc-heading]:only-child[aria-expanded="true"]){display:none!important}
   .hm-proc-title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
@@ -334,8 +335,47 @@ window.__ModuleLoader__.load({
     text(state.meta, parts.join(' · '))
   }
 
-  function selectRow(state, row, manual = false) {
+  function stopSlide(state) {
+    if (!state.slide) return
+    for (const effect of state.slide.effects) effect.cancel()
+    state.bar.removeAttribute('data-sliding')
+    state.slide = null
+  }
+
+  function slidePanel(state, closing) {
+    const nodes = [state.bar, state.row]
+    if (!state.row.isConnected || !state.row.animate || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false
+    if (state.slide?.closing === closing) return true
+    // 反向时镜像时间轴，避免对已缓动的进度再缓动一次。
+    const previous = state.slide
+    const start = previous ? 1 - Math.min(1, previous.effects[1].currentTime / previous.duration) : 0
+    stopSlide(state)
+    const heights = nodes.map(node => node.getBoundingClientRect().height)
+    state.bar.setAttribute('data-sliding', '')
+    const duration = closing ? 200 : 250
+    const effects = nodes.map((node, i) => node.animate([
+      { maxHeight: '0px', paddingBlock: '0px', borderBlockWidth: '0px' },
+      { maxHeight: heights[i] + 'px' },
+    ], { duration, direction: closing ? 'reverse' : 'normal', fill: 'both', easing: 'ease-in-out' }))
+    const slide = state.slide = { effects, closing, duration }
+    for (const effect of effects) effect.currentTime = duration * start
+    effects[1].onfinish = () => {
+      if (state.slide !== slide) return
+      stopSlide(state)
+      if (closing) selectRow(state, null, false, true)
+    }
+    return true
+  }
+
+  function selectRow(state, row, manual = false, instant = false) {
     const old = state.row
+    if (old && !row && !instant && slidePanel(state, true)) return
+    const reopening = state.slide?.closing && row
+    if (instant || !row) stopSlide(state)
+    else if (state.slide && !reopening && old !== row) {
+      // 切步只换动画目标，不改变正在展开的时间轴。
+      state.slide.effects[1].effect.target = row
+    }
     const focused = old?.ownerDocument.activeElement
     const control = focused && state.bar.contains(focused)
     if (manual && state.turn && follow && row && !(row === state.latest && isRunningStep(row))) {
@@ -364,6 +404,7 @@ window.__ModuleLoader__.load({
     if (row.previousElementSibling !== state.bar) parent.insertBefore(state.bar, row)
     syncHeading(state, row)
     updateControls(state, row)
+    if (!old || reopening) slidePanel(state, false)
     if (control && (focused.disabled || focused !== row.ownerDocument.activeElement)) {
       const target = focused.disabled ? state.button : focused
       target?.focus?.({ preventScroll: true })
@@ -373,7 +414,7 @@ window.__ModuleLoader__.load({
   function toggleProcessDetail(state, button) {
     const key = button.getAttribute('data-hm-proc-id')
     const row = state.steps.find(item => flowKey(item) === key)
-    if (row) selectRow(state, state.row === row ? null : row, true)
+    if (row) selectRow(state, state.row === row && !state.slide?.closing ? null : row, true)
   }
 
   /* 运行中的一步：图标换成旋转圈；跑完换回原图标。 */
@@ -508,6 +549,10 @@ window.__ModuleLoader__.load({
         selected = state.latest
       }
     }
+    if (state.slide?.closing && !ended && selected && flowKey(selected) === flowKey(state.row)) {
+      if (selected !== state.row) selectRow(state, null, false, true)
+      return
+    }
     if (selected && follow && state.turn && state.latest) selected = state.latest
     if (state.row || selected) selectRow(state, selected || null)
   }
@@ -589,7 +634,7 @@ window.__ModuleLoader__.load({
       const containers = flowContainers(doc)
       for (const [container, state] of flows) {
         if (containers.includes(container)) continue
-        selectRow(state, null)
+        selectRow(state, null, false, true)
         flows.delete(container)
       }
       for (const container of containers) {
@@ -660,7 +705,7 @@ window.__ModuleLoader__.load({
       observer.disconnect()
       doc.removeEventListener('keydown', onKeyDown)
       if (typeof window !== 'undefined' && window.__heipmProc) delete window.__heipmProc
-      for (const state of flows.values()) selectRow(state, null)
+      for (const state of flows.values()) selectRow(state, null, false, true)
       flows.clear()
       for (const shelf of doc.querySelectorAll('[' + PROC_SHELF_ATTR + ']')) shelf.remove()
       for (const row of doc.querySelectorAll('.' + PROC_ROW_CLASS)) row.classList.remove(PROC_ROW_CLASS)

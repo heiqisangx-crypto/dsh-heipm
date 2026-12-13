@@ -303,7 +303,48 @@ assert.ok(doc.activeElement === get('next'), 'navigation retains focus after mov
 get('close').focus(); get('close').click(); selected(null)
 assert.ok(doc.activeElement === flow.querySelectorAll('.hm-proc-step')[1], 'closing returns focus to the selected icon')
 ok('keyboard focus survives navigation and close')
+const slides = []
+Element.prototype.animate = function (frames, options) {
+  const animation = { frames, options, effect: { target: this }, cancel() { this.cancelled = true } }
+  slides.push(animation)
+  return animation
+}
+get('step').click(); selected(first)
+assert.equal(slides.length, 2)
+assert.equal(slides[1].options.duration, 250)
+assert.equal(slides[1].frames[0].maxHeight, '0px')
+slides[1].currentTime = 100
+get('next').click(); selected(second)
+assert.ok(slides.length === 2 && slides[1].effect.target === second && !slides[1].cancelled)
+get('prev').click(); selected(first)
+get('close').click(); rescan(); selected(first)
+assert.equal(slides.at(-1).options.duration, 200)
+assert.equal(slides.at(-1).currentTime, 120)
+slides.at(-1).currentTime = 150
+const stale = slides.at(-1).onfinish
+get('step').click(); stale(); selected(first)
+assert.equal(slides.at(-1).currentTime, 62.5)
+slides.at(-1).onfinish()
+const count = slides.length
+get('next').click(); selected(second)
+assert.equal(slides.length, count)
+get('close').click(); slides.at(-1).onfinish(); selected(null)
+ok('slide reverses on rapid clicks and does not replay between steps')
+sandbox.matchMedia = () => ({ matches: true })
+get('step').click(); get('close').click(); selected(null)
+assert.equal(slides.length, count + 2)
+sandbox.matchMedia = () => ({ matches: false })
+const live = addRow('live')
+live.setAttribute('data-chat-turn', '2')
+live.appendChild(running); running.setAttribute('data-state', 'running'); rescan(); selected(live)
+slides.at(-1).onfinish()
+running.removeAttribute('data-state'); addRow('end2', 'turn-tail').setAttribute('data-chat-turn', '2'); rescan()
+assert.equal(slides.at(-1).options.direction, 'reverse')
+slides.at(-1).onfinish(); selected(null)
+ok('automatic turn open and close use the same slide')
+get('step').click()
 stop()
+assert.ok(slides.at(-1).cancelled)
 assert.ok(!flow.querySelector('.hm-proc-shelf,.hm-proc-toolbar,.hm-proc-grip,.hm-proc-row,.hm-proc-active'))
 ok('teardown removes controls and restores all original rows')
 
