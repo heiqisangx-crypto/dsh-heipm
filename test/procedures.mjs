@@ -47,7 +47,9 @@ const tempRoot = await mkdtemp(path.join(tmpdir(), 'dsh-heipm-procedures-'))
 const tempProject = path.join(tempRoot, 'project')
 const tempCards = path.join(tempProject, '.dsh', 'dsh-heipm', 'procedures')
 await mkdir(tempCards, { recursive: true })
-await writeFile(path.join(tempCards, '工具-样例.md'), '# 工具-样例\n\n> **锚点**：sample-anchor\n> **首发步数**：5\n\n## 流程\n\n1. 先取样例 → 产物：sample.json\n2. 再跑校验 → 判据：`node check.mjs` 退出码 0\n\n## 验券\n\n- `node check.mjs` → 期望：退出码 0\n')
+await mkdir(path.join(tempCards, 'scripts'), { recursive: true })
+await writeFile(path.join(tempCards, 'scripts', 'sample.mjs'), 'console.log("ok")\n')
+await writeFile(path.join(tempCards, '工具-样例.md'), '# 工具-样例\n\n> **锚点**：sample-anchor\n> **首发步数**：5\n> **脚本**：`scripts/sample.mjs --check`\n\n## 流程\n\n1. 先取样例 → 产物：sample.json\n2. 再跑校验 → 判据：`node check.mjs` 退出码 0\n\n## 验券\n\n- `node check.mjs` → 期望：退出码 0\n')
 const cardCtx = {
   get: name => (name === 'workspaceRegistry'
     ? { list: () => [{ id: 'w-temp', path: tempProject, sessionIds: ['sess-x'] }] }
@@ -191,6 +193,40 @@ assert.ok(typeof overAdd.hint === 'string' && overAdd.hint.includes('上限'), '
 await assert.rejects(addTool.execute({ note: '   ' }, {}), /note/, 'empty note must be rejected')
 await assert.rejects(addTool.execute({ note: 'x', date: '2026/01/02', projectPath: tempProject }, {}), /YYYY-MM-DD/, 'bad date must be rejected')
 
+// ---- inbox 判重：强指纹 + 锚点都对上才合并，只共享锚点不合并 ----
+const noteA = 'git pull 报 Could not connect ...:3000 → origin 指向本机 Radmin IP 26.153.150.211，端口 3000 无监听，先 netstat|grep :3000'
+const noteB = 'git pull 报 Failed to connect to 26.153.150.211:3000 → 该 IP 是本机 Radmin 网卡，属对端不可达，不是认证问题'
+const firstNote = await addTool.execute({ note: noteA, date: '2026-12-10', projectPath: tempProject }, {})
+assert.equal(firstNote.ok, true)
+const beforeTwin = await listTool.execute({ projectPath: tempProject }, {})
+const twinNote = await addTool.execute({ note: noteB, date: '2026-12-12', projectPath: tempProject }, {})
+const afterTwin = await listTool.execute({ projectPath: tempProject }, {})
+assert.equal(twinNote.duplicate, true, 'a reworded note sharing the fingerprint is a duplicate')
+assert.equal(twinNote.merged, true, 'it merges into the existing line instead of adding a new one')
+assert.equal(afterTwin.total, beforeTwin.total, 'merging must not grow the inbox')
+assert.ok(readFileSync(inboxPath, 'utf8').includes('2026-12-12 又见'), 'the merge stamps the second sighting')
+
+await addTool.execute({ note: 'git 提交信息格式要统一', projectPath: tempProject }, {})
+const anchorOnly = await addTool.execute({ note: 'git 分支命名用 feature 前缀', projectPath: tempProject }, {})
+assert.equal(anchorOnly.duplicate, false, 'sharing only the anchor word must not merge')
+
+// ---- 三种出口：新坑 / 卡待修 / 工具 bug ----
+const fixAdd = await addTool.execute({ kind: 'cardfix', card: '工具-样例', note: '--check 返回 1 时先跑 --probe', projectPath: tempProject }, {})
+assert.ok(fixAdd.target.endsWith('工具-样例.md'), 'cardfix targets the card file')
+assert.ok(readFileSync(path.join(tempCards, '工具-样例.md'), 'utf8').includes('> **待修**：--check 返回 1 时先跑 --probe'),
+  'cardfix writes a 待修 line into the card header')
+
+const bugAdd = await addTool.execute({ kind: 'toolbug', note: 'proc_report 返回 invalid output', projectPath: tempProject }, {})
+assert.ok(bugAdd.target.endsWith('_toolbugs.md'), 'toolbug targets _toolbugs.md')
+assert.ok(readFileSync(path.join(tempProject, '.dsh', 'dsh-heipm', '_toolbugs.md'), 'utf8').includes('invalid output'),
+  'toolbug records the report outside the card library')
+
+const beforeBug = await listTool.execute({ projectPath: tempProject }, {})
+await addTool.execute({ kind: 'toolbug', note: '另一个工具问题', projectPath: tempProject }, {})
+const afterBug = await listTool.execute({ projectPath: tempProject }, {})
+assert.equal(afterBug.total, beforeBug.total, 'toolbug must not touch the inbox')
+
+
 const fail1 = await reportTool.execute({ card: '工具-样例', result: 'fail', reason: '锚点对不上', projectPath: tempProject }, {})
 assert.equal(fail1.health.streak, 1)
 assert.equal(fail1.health.verdict, 'ok', 'one fail after a success is not suspect yet')
@@ -211,7 +247,9 @@ assert.equal(overSteps.baseline, 5, 'baseline comes from the card header')
 assert.equal(overSteps.actual, 20)
 assert.equal(overSteps.delta, 15)
 assert.ok(overSteps.hint.includes('基线'), 'over-baseline steps must prompt an explanation')
-assert.equal(overSteps.baselineUpdated, null, 'a slower run must not touch the baseline')
+assert.equal('baselineUpdated' in overSteps, false, 'a slower run omits baselineUpdated entirely')
+assert.deepEqual(Object.entries(overSteps).filter(([, v]) => v === null).map(([k]) => k), [],
+  'no output field may be null: the host output schema types are strict')
 
 const fasterSteps = await reportTool.execute({ card: '工具-基线', result: 'success', steps: 3, projectPath: tempProject }, {})
 assert.deepEqual(fasterSteps.baselineUpdated, { from: 5, to: 3 }, 'a faster success lowers the baseline')
@@ -238,7 +276,12 @@ assert.deepEqual(hit.cards[0].checks, ['`node check.mjs` → 期望：退出码 
 assert.ok(hit.hint.includes('flow'), 'a flow hit tells the agent to follow it rather than open the card')
 
 const legacy = await findTool.execute({ keyword: '工具-基线', projectPath: tempProject }, {})
+assert.equal(hit.cards[0].script.file, 'scripts/sample.mjs', 'the script path is parsed out of the header')
+assert.equal(hit.cards[0].script.exists, true, 'an existing script reports exists=true')
+assert.ok(hit.cards[0].script.path.replace(/\\/g, '/').endsWith('scripts/sample.mjs'), 'the absolute path is handed back so the agent need not glob')
+
 assert.equal(legacy.cards[0].flow, undefined, 'a card without a flow section gains no empty field')
+assert.equal(legacy.cards[0].script, undefined, 'a card without a script line gains no script field')
 assert.ok(!legacy.hint.includes('flow'), 'the flow hint only appears when a hit really has steps')
 
 const miss = await findTool.execute({ keyword: 'zzz-nothing-here', projectPath: tempProject }, {})

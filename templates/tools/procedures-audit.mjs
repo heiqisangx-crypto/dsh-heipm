@@ -72,6 +72,12 @@ for (const c of cards) {
   const hasChecks = /^##\s*验券/m.test(c.text);
   if (hasFlow && !hasChecks) P1.push({ card: c.stem, kind: '流程无验券', detail: '写了步骤却没写机器判据，等于又回到「自己判断哪步算完」' });
   if (hasChecks && !hasFlow) P1.push({ card: c.stem, kind: '验券无流程', detail: '有检查没步骤：谁先跑、产物交给谁没人定' });
+  /* 适用范围与前置依赖成对；触发行带【标签】时也要有适用范围行，口径才对得上。 */
+  const hasScope = /^>\s*\*\*适用范围\*\*/m.test(c.text);
+  const hasDep = /^>\s*\*\*前置依赖\*\*/m.test(c.text);
+  const taggedTrigger = /^>\s*\*\*触发\*\*[:：]\s*【/m.test(c.text);
+  if (hasScope && !hasDep) P1.push({ card: c.stem, kind: '适用范围无前置依赖', detail: '写了适用范围就要写前置依赖；没有依赖写「无」' });
+  if (taggedTrigger && !hasScope) P1.push({ card: c.stem, kind: '触发有标签无适用范围', detail: '触发行带了【标签】但缺「适用范围」行，两者口径要对齐' });
 }
 
 // ── 2. 体积 ───────────────────────────────────────────────────────────────
@@ -158,6 +164,25 @@ for (const c of cards) {
   const oldest = new Date(Math.min(...dates.map(d => d.getTime())));
   const age = daysBetween(oldest, today);
   if (age > STALE_DAYS) P1.push({ card: c.stem, kind: '结论偏旧', detail: `最早日期 ${oldest.toISOString().slice(0, 10)}（${age} 天前）——环境类卡应先复核再用` });
+}
+
+// ── 8. 卡片流程脚本：断链与孤儿 ────────────────────────────────────────────
+const scriptDir = path.join(DIR, 'scripts');
+const scriptRefs = new Set();
+for (const c of cards) {
+  const m = /^>\s*\*\*脚本\*\*[:：]\s*(.+)$/m.exec(c.text);
+  if (!m) continue;
+  const q = /\x60([^\x60]+)\x60/.exec(m[1]);
+  const rel = (q ? q[1] : m[1].trim()).split(/\s+/)[0];
+  scriptRefs.add(rel);
+  if (!fs.existsSync(path.resolve(DIR, rel))) P0.push({ card: c.stem, kind: '脚本断链', detail: '声明了 ' + rel + ' 但文件不存在' });
+}
+if (fs.existsSync(scriptDir)) {
+  for (const f of fs.readdirSync(scriptDir, { withFileTypes: true })) {
+    if (!f.isFile()) continue;
+    const rel = 'scripts/' + f.name;
+    if (!scriptRefs.has(rel)) P1.push({ card: f.name, kind: '孤儿脚本', detail: 'scripts/ 下没有卡引用它' });
+  }
 }
 
 // ── 输出 ──────────────────────────────────────────────────────────────────

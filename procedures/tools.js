@@ -302,7 +302,13 @@ export function registerReportTool(ctx) {
         hint = (hint ? hint + ' ' : '')
           + '已把卡里「首发步数」从 ' + baselineUpdated.from + ' 改成 ' + baselineUpdated.to + '（这次更快），不用你再动手。'
       }
-      return { ok: true, card, result, health, hint, baseline, actual, delta, baselineUpdated }
+      /* 输出 schema 是严格类型：null 会被宿主判成 invalid output，没值就别带字段。 */
+      const out = { ok: true, card, result, health, hint }
+      if (baseline !== null && baseline !== undefined) out.baseline = baseline
+      if (actual !== null && actual !== undefined) out.actual = actual
+      if (delta !== null && delta !== undefined) out.delta = delta
+      if (baselineUpdated) out.baselineUpdated = baselineUpdated
+      return out
     },
   }
   let off = null
@@ -349,6 +355,43 @@ function parseInbox(text) {
   return { lines, start, items }
 }
 
+/* 判重的与门：报错指纹（IP/端口/文件名/错误类名/标识符/反引号）对上，且普通锚点也有交集，才算同一个坑。 */
+const FP_STOP = new Set(['the', 'and', 'for', 'not', 'but', 'with', 'from', 'this', 'that', 'then', 'when', 'first', 'run', 'use', 'uses', 'used', 'set', 'get', 'got', 'now', 'one', 'two', 'was', 'are', 'can', 'has', 'had', 'you', 'your', 'its', 'out', 'into', 'after', 'before', 'only', 'also', 'must', 'should', 'would', 'could', 'may', 'might', 'will', 'shall', 'have', 'been', 'they', 'them', 'their', 'there', 'here', 'what', 'which', 'who', 'how', 'why', 'all', 'any', 'some', 'more', 'most', 'very', 'just', 'still', 'even', 'like', 'make', 'made', 'need', 'needs', 'see', 'look', 'way', 'ways', 'case', 'cases', 'thing', 'things'])
+
+function fingerprints(text) {
+  const strong = new Set()
+  const weak = new Set()
+  for (const m of text.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)) strong.add('ip:' + m[0])
+  for (const m of text.matchAll(/:\s?(\d{2,5})\b/g)) strong.add('port:' + m[1])
+  for (const m of text.matchAll(/\b[A-Za-z_][A-Za-z0-9_-]*\.(?:mjs|js|ts|gd|tscn|scn|json|md|png|yml|yaml)\b/g)) strong.add('file:' + m[0].toLowerCase())
+  for (const m of text.matchAll(/\b[A-Z][a-zA-Z]*(?:Error|Exception)\b/g)) strong.add('err:' + m[0])
+  for (const m of text.matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)) strong.add('id:' + m[0])
+  for (const m of text.matchAll(/\x60([^\x60]+)\x60/g)) {
+    const v = m[1].trim().toLowerCase()
+    if (v.length >= 3 && v.length <= 40) strong.add('code:' + v)
+  }
+  for (const m of text.matchAll(/\b[A-Za-z][A-Za-z0-9-]{2,}\b/g)) {
+    const w = m[0].toLowerCase()
+    if (!FP_STOP.has(w)) weak.add(w)
+  }
+  return { strong, weak }
+}
+
+/** 只有「强指纹有交集 + 弱锚点有交集」才返回，其它一律当新条目。 */
+function findTwin(items, note) {
+  const next = fingerprints(note)
+  if (!next.strong.size) return null
+  for (const item of items) {
+    const body = item.text.replace(/^-\s*\[\d{4}-\d{2}-\d{2}\]\s*/, '')
+    const prev = fingerprints(body)
+    const strong = [...next.strong].filter(x => prev.strong.has(x))
+    if (!strong.length) continue
+    const weak = [...next.weak].filter(x => prev.weak.has(x))
+    if (weak.length) return { item, strong, weak }
+  }
+  return null
+}
+
 /** 三个工具共用同一套注册容错：拿不到 tools 服务就返回 null，不抛。 */
 function registerToolSafely(ctx, tool, label) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
@@ -376,6 +419,8 @@ const INBOX_ADD_SCHEMA = {
   properties: {
     note: { type: 'string', description: '一行笔记：现象 → 一句话解法；不用带日期、不用带「- 」前缀；尽量 ≤80 字，命令和关键值保留原样。一次写到位，别先随手记再回头重写。' },
     date: { type: 'string', description: '日期 YYYY-MM-DD，缺省今天' },
+    kind: { type: 'string', enum: ['pit', 'cardfix', 'toolbug'], description: 'pit=新坑（默认，进 _inbox.md）；cardfix=现有卡要补/改（要传 card，写进卡的「待修」行）；toolbug=插件工具自身出错（进 _toolbugs.md）' },
+    card: { type: 'string', description: 'kind=cardfix 时的卡名（不带 .md）' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
   },
   required: ['note'],
@@ -399,6 +444,8 @@ const INBOX_ADD_OUTPUT = {
     line: { type: 'number' },
     text: { type: 'string' },
     pending: { type: 'number' },
+    merged: { type: 'boolean' },
+    target: { type: 'string' },
     hint: { type: 'string' },
   },
 }
@@ -419,10 +466,36 @@ export function registerInboxAddTool(ctx) {
     parameters: INBOX_ADD_SCHEMA,
     output: { schema: INBOX_ADD_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
     async execute(args, exec) {
-      const note = String(args.note || '').replace(/^\s*-\s*/, '').replace(/\s+/g, ' ').trim()
+      const note = String(args.note || '').replace(/^\s*[-*]\s+/, '').replace(/\s+/g, ' ').trim()
       if (!note) throw new Error('proc_inbox_add 需要 note（一行笔记）')
       const date = String(args.date || '').trim() || new Date().toISOString().slice(0, 10)
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date 必须是 YYYY-MM-DD')
+      const kind = String(args.kind || 'pit').trim()
+      const projectRoot = reportDir(ctx, exec, args.projectPath)
+      /* 三种出口：新坑进 inbox，卡待修进卡的「待修」行，工具 bug 进 _toolbugs.md。 */
+      if (kind === 'toolbug') {
+        const bugFile = path.join(projectRoot, '.dsh', 'dsh-heipm', '_toolbugs.md')
+        mkdirSync(path.dirname(bugFile), { recursive: true })
+        const entry = '- [' + date + '] ' + note
+        const prev = existsSync(bugFile)
+          ? readFileSync(bugFile, 'utf8').replace(/\s*$/, '\n')
+          : '# 工具问题\n\n> 插件自身出错，不归项目卡库；修完删行。\n\n'
+        writeFileSync(bugFile, prev + entry + '\n', 'utf8')
+        return { ok: true, target: bugFile, text: entry, hint: '记进 _toolbugs.md：这是工具问题，不占 inbox。' }
+      }
+      if (kind === 'cardfix') {
+        const cardName = String(args.card || '').replace(/\.md$/, '').trim()
+        if (!cardName) throw new Error('kind=cardfix 需要 card（卡名，不带 .md）')
+        const cardFile = path.join(projectRoot, '.dsh', 'dsh-heipm', 'procedures', cardName + '.md')
+        if (!existsSync(cardFile)) throw new Error('找不到卡：' + cardName)
+        const cardText = readFileSync(cardFile, 'utf8')
+        const fixLine = '> **待修**：' + note
+        const nextText = /^>\s*\*\*待修\*\*/m.test(cardText)
+          ? cardText.replace(/^(>\s*\*\*待修\*\*[:：]\s*)(.+)$/m, '$1$2；' + note)
+          : cardText.replace(/^(#\s*.+\n)/m, '$1\n' + fixLine + '\n')
+        writeFileSync(cardFile, nextText, 'utf8')
+        return { ok: true, target: cardFile, line: fixLine, hint: '已写进卡头的「待修」行；改完卡把这一行删掉。' }
+      }
       const file = inboxFile(ctx, exec, args.projectPath)
       mkdirSync(path.dirname(file), { recursive: true })
       const content = existsSync(file) ? readFileSync(file, 'utf8') : INBOX_SEED
@@ -430,6 +503,19 @@ export function registerInboxAddTool(ctx) {
       if (parsed.start < 0) throw new Error('inbox 缺少「' + INBOX_HEADING + '」标题，先手动补一行')
       const duplicated = parsed.items.find(item => item.text.replace(/^-\s*\[\d{4}-\d{2}-\d{2}\]\s*/, '').trim() === note)
       if (duplicated) return { ok: true, duplicate: true, path: file, line: duplicated.line, text: duplicated.text, pending: parsed.items.length }
+      /* 措辞不同也可能是同一个坑：强指纹与锚点都对上才合并，只对上强指纹的留给人工看。 */
+      const twin = findTwin(parsed.items, note)
+      if (twin) {
+        const mergedLines = parsed.lines
+        const at = twin.item.line - 1
+        mergedLines[at] = mergedLines[at].replace(/\s*$/, '') + '（' + date + ' 又见）'
+        writeFileSync(file, mergedLines.join('\n'), 'utf8')
+        return {
+          ok: true, duplicate: true, merged: true, path: file, line: twin.item.line,
+          text: mergedLines[at], pending: parsed.items.length,
+          hint: '和已有第 ' + twin.item.line + ' 行是同一个坑（共享 ' + twin.strong.slice(0, 3).join(' / ') + '），已并成一条，没有新增行。',
+        }
+      }
       const entry = '- [' + date + '] ' + note
       const lines = parsed.lines
       const at = parsed.items.length ? parsed.items[parsed.items.length - 1].line : parsed.start + 1
@@ -499,6 +585,7 @@ function parseCard(file, text) {
   const head = /^#\s+(.+)$/m.exec(text)
   const trigger = /^>\s*\*\*触发\*\*[:：]\s*(.+)$/m.exec(text)
   const anchorLine = /^>\s*\*\*锚点\*\*[:：]\s*(.+)$/m.exec(text)
+  const scriptLine = /^>\s*\*\*脚本\*\*[:：]\s*(.+)$/m.exec(text)
   return {
     name: file.replace(/\.md$/, ''),
     title: head ? head[1].trim() : file.replace(/\.md$/, ''),
@@ -506,7 +593,19 @@ function parseCard(file, text) {
     anchors: anchorLine ? anchorLine[1].trim() : '',
     flow: shortLines(sectionBody(text, '流程'), CARD_FLOW_MAX),
     checks: shortLines(sectionBody(text, '验券'), CARD_FLOW_MAX),
+    script: scriptLine ? scriptLine[1].trim() : '',
   }
+}
+
+/* 脚本行形如 `scripts/x.mjs --check`：取出路径，顺手看文件在不在。 */
+function scriptInfo(dir, line) {
+  const quoted = /\x60([^\x60]+)\x60/.exec(line)
+  const file = (quoted ? quoted[1] : line).split(/\s+/)[0]
+  const full = path.join(dir, file)
+  let exists = false
+  try { exists = existsSync(full) } catch {}
+  /* file 相对卡库，path 是绝对路径；给全了 agent 就不用再 glob 找一次。 */
+  return { file, path: full, exists, hint: line.length > 120 ? line.slice(0, 119) + '…' : line }
 }
 
 export function findCards(dir, keyword, limit = 5) {
@@ -535,6 +634,8 @@ export function findCards(dir, keyword, limit = 5) {
     /* 有流程/验券才带字段：老卡不受影响，命中体积也不会涨。 */
     if (hit.flow.length) card.flow = hit.flow
     if (hit.checks.length) card.checks = hit.checks
+    /* 声明了脚本才带字段；exists=false 说明卡和脚本已经脱节。 */
+    if (hit.script) card.script = scriptInfo(dir, hit.script)
     card.verdict = cardHealth(file, hit.name).verdict
     return card
   })
