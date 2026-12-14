@@ -79,9 +79,9 @@
     "client.settings.js",
     "client.workspace.js",
     "client.process.js",
-    "procedures/index.js",
-    "procedures/tools.js",
-    "procedures/prompt.md",
+    "procedures/*.js",
+    "procedures/SKILL.md",
+    "procedures/compact.md",
     "quest-list/index.js",
     "quest-list/prompt.md",
     "quest-list/SKILL.md",
@@ -107,8 +107,9 @@
     "docs/HOST_CONTRACT.md"
   ],
   "scripts": {
+    "test:procedures": "node test/procedures-suite.mjs",
     "prepublishOnly": "npm test",
-    "test": "node test/smoke.mjs && node test/host.mjs && node test/quest-store.mjs && node test/quest-tools.mjs && node test/procedures.mjs && node test/quest-list.mjs && node test/ui-beautify.mjs && node test/thinking.mjs && node test/process-shelf.mjs && node test/workspace-menu.mjs && node test/workspace-open.mjs && node test/open-folder.mjs && node test/open-folder-route.mjs && node test/ui-contract.mjs && node test/stats.mjs && node test/style-settings.mjs"
+    "test": "node test/smoke.mjs && node test/host.mjs && node test/quest-store.mjs && node test/quest-tools.mjs && node test/procedures-suite.mjs && node test/quest-list.mjs && node test/ui-beautify.mjs && node test/thinking.mjs && node test/process-shelf.mjs && node test/workspace-menu.mjs && node test/workspace-open.mjs && node test/open-folder.mjs && node test/open-folder-route.mjs && node test/ui-contract.mjs && node test/stats.mjs && node test/style-settings.mjs"
   },
   "dsh": {
     "bundle": {

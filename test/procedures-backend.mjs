@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { openStore, saveCard, lookupCard } from '../procedures/store.js'
+import { createBackend } from '../procedures/backend.js'
+import { registerEditor } from '../procedures/editor.js'
+import { registerFindTool, registerReportTool, registerInboxAddTool, registerInboxListTool } from '../procedures/tools.js'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+const db = openStore(':memory:')
+try {
+  const tools = new Map()
+  const ctx = {tools:{register(t){ tools.set(t.name,t); return ()=>tools.delete(t.name) }}}
+  const root = fileURLToPath(new URL('../.dsh/PROJECT/',import.meta.url))
+  mkdirSync(root,{recursive:true})
+  const backend = createBackend(db,mkdtempSync(join(root,'notes-')))
+  registerInboxAddTool(ctx,backend)
+  registerInboxListTool(ctx,backend)
+  registerFindTool(ctx,backend)
+  registerReportTool(ctx,backend)
+  registerEditor(ctx,backend,()=>process.cwd())
+  const call = (name,args)=>tools.get(name).execute(args,{agent:{id:'sample'}})
+  const find = args=>call('proc_find',{keyword:'sample', ...args})
+  const report = args=>call('proc_report',{card:'a',...args})
+  const body = '# Sample\n> **首发步数**：10\n> **脚本**：scripts/task.js\n## 流程\n- start\n## 验券\n- check'
+  saveCard(db,{name:'a',body,reviewed:true})
+  saveCard(db,{name:'bb',body:'# sample',reviewed:true})
+  saveCard(db,{name:'hidden',body})
+  const result = await find({limit:1,projectPath:'other'})
+  assert.equal(result.total,2)
+  assert.equal(result.shown,1)
+  assert.equal(result.cards[0].card,'a')
+  assert.equal(result.cards[0].script.exists,false)
+  assert.deepEqual(result.cards[0].flow,['start'])
+  assert.deepEqual(result.cards[0].checks,['check'])
+  assert.equal((await find({limit:0})).shown,2)
+  await assert.rejects(report({result:'fail'}),/reason/)
+  await assert.rejects(report({result:'success',card:'hidden'}),/没有这张卡/)
+  assert.equal((await report({result:'fail',reason:'failed'})).health.total,1)
+  assert.equal((await report({result:'worse',reason:'retry'})).health.verdict,'suspect')
+  assert.equal((await find({})).cards[0].verdict,'suspect')
+  const ok = await report({result:'success',steps:7})
+  assert.equal(ok.health.verdict,'worse')
+  assert.deepEqual(ok.baselineUpdated,{from:10,to:7})
+  assert.equal(ok.delta,-3)
+  assert.equal(lookupCard(db,'a').rev,2)
+  assert.match(lookupCard(db,'a').body,/：7\n/)
+  assert.equal('baseline' in await report({card:'bb',result:'success'}),false)
+  assert.equal(db.prepare("SELECT count(*) n FROM usage_event WHERE kind='report'").get().n,4)
+  assert.equal(db.prepare('SELECT count(*) n FROM reports').get().n,0, 'reports is no longer written')
+  const add = options=>call('proc_inbox_add',{note:'private feedback',...options})
+  const first = await add({})
+  assert.equal(first.duplicate,false)
+  assert.equal((await add({})).duplicate,true)
+  assert.equal((await add({kind:'toolbug'})).duplicate,false)
+  await assert.rejects(add({kind:'cardfix'}),/card/)
+  const fix = await add({kind:'cardfix',card:'a'})
+  assert.match(readFileSync(fix.target,'utf8'),/private feedback/)
+  assert.doesNotMatch(lookupCard(db,'a').body,/private feedback/)
+  const inbox = await call('proc_inbox_list',{})
+  assert.equal(inbox.total,1)
+  assert.equal(inbox.path,first.path)
+  assert.equal(readFileSync(first.path,'utf8').split('\n')[first.line-1],first.text)
+  assert.equal((await call('proc_inbox_list',{projectPath:'other'})).total,0)
+  const card = {op:'create', name:'new', body:'# Reusable fix', reviewed:true}
+  const expected = {path:first.path,line:first.line,text:first.text}
+  await assert.rejects(call('proc_card',{...card,reviewed:false}),/共享/)
+  await assert.rejects(call('proc_card',{...card,inbox:{...expected,text:'wrong'}}),/Stale inbox/)
+  assert.equal(lookupCard(db,'new'),undefined)
+  assert.equal((await call('proc_inbox_list',{})).total,1)
+  const saved = await call('proc_card',{...card,inbox:expected})
+  assert.equal(saved.archived,true)
+  assert.equal((await call('proc_inbox_list',{})).total,0)
+  const read = await call('proc_card',{op:'read',name:'new'})
+  assert.equal(read.body,card.body)
+  const update = {...read,op:'update',reviewed:true,body:'# Revised fix'}
+  assert.equal((await call('proc_card',update)).rev,2)
+  await assert.rejects(call('proc_card',update),/Stale card/)
+  let temp
+  await backend.command('proc-stats','A',[],dir=>{
+    temp = dir
+    assert.equal(existsSync(join(dir,'hidden.md')),false)
+    assert.equal(existsSync(join(dir,'scripts','task.js')),false)
+    assert.equal(readFileSync(join(dir,'new.md'),'utf8'),update.body)
+    const events = readFileSync(join(dir,'_stats','events.jsonl'),'utf8')
+    assert.equal(events.split('\n').length,4)
+    assert.doesNotMatch(events,/private feedback|"project"|"session"|"reason"/)
+  })
+  assert.equal(existsSync(temp),false)
+  assert.equal((await backend.command('proc-stats','A',['--record'],()=>assert.fail())).ok,false)
+  const item = backend.inventory().items.find(r=>r.slug==='new')
+  assert.equal(item.version,2)
+  assert.equal(item.content,update.body)
+  const del = {op:'delete',name:item.slug,id:item.id,rev:item.version}
+  assert.throws(()=>backend.mutate('B',del),/confirmation/)
+  assert.throws(()=>backend.mutate('B',{...del,scope:'global',rev:1}),/Stale/)
+  const before = backend.stamps()
+  backend.mutate('B',{...del,scope:'global'})
+  assert.notDeepEqual(backend.stamps(),before)
+  assert.equal(backend.inventory().items.some(r=>r.id===item.id),false)
+} finally { db.close() }
+console.log('procedure backend: OK')

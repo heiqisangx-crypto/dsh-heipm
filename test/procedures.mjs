@@ -17,7 +17,7 @@ const ctx = {
   skills: { register: skill => { skills.push(skill); return () => {} } },
 }
 
-apply(ctx)
+apply(ctx,{storage:'file'})
 
 assert.equal(name, 'heipm-procedures')
 assert.deepEqual(inject, ['systemPrompt', 'commands', 'skills'])
@@ -29,7 +29,10 @@ assert.equal(section.name, 'heipm:procedures')
 assert.equal(section.order, 9000)
 assert.equal(section.interpolate, false)
 assert.equal(section.complete, undefined)
-for (const phrase of ['冷启动（每一轮用户消息开工前都做', '换话题 = 新的一轮 = 重新查一次', '定向搜', '锚点', '_inbox.md', 'procedures-writing', 'proc_inbox_add', '检索：proc_find', '未做', '命中后按本轮情况决定读不读', '与「只写表不调工具」同罪', '每次请求都强制注入', '同一个引用块', '> | 经验卡 | 结果 | 步数（使用率）| 改进 |', '横向分割线', '不许有 `undefined` 字段']) {
+const original = readFileSync(new URL('../procedures/prompt.md',import.meta.url),'utf8').trim()
+assert.ok(Buffer.byteLength(section.text) * 2 < Buffer.byteLength(original))
+assert.doesNotMatch(section.text,/横向分割线|检索：proc_find|每一轮用户消息|\| 经验卡 \|/)
+for (const phrase of ['proc_find','proc_report','proc_inbox_add','procedures-writing','普通问答跳过','不附交差表','明确验收']) {
   assert.ok(section.text.includes(phrase), `missing phrase: ${phrase}`)
 }
 assert.ok(!section.text.includes('不许搬原文'), 'rule 2 stays deleted: four sessions showed no correlation with behaviour')

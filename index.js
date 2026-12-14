@@ -10,7 +10,8 @@ import {
   addRequirement, addItem, removeNode, renameNode, getRevision,
 } from './quest-store.js'
 import { registerQuestTools } from './quest-tools.js'
-import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerReportTool } from './procedures/tools.js'
+import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerReportTool, reportDir } from './procedures/tools.js'
+import { registerEditor } from './procedures/editor.js'
 
 const ROUTE = '/dsh-heipm/api'
 /* 主题存在用户目录而不是某个项目里：插件只有一个外观，跟着人走。 */
@@ -113,18 +114,38 @@ function mountProcedureTools(ctx) {
   ctx.inject(['tools'], toolsCtx => {
     trace('mount: injected, toolsCtx.tools=' + Boolean(toolsCtx && toolsCtx.tools))
     let dispose = null
+    let mounted = null
     let lastState = null
     const sync = () => {
       const flag = globalThis.__heipmProcedures
-      const wanted = Number(flag && flag.count ? flag.count : 0) > 0
+      const service = ctx.get('heipmProcedures')
+      const wanted = Boolean(service) && Number(flag?.count || 0) > 0
+      const backend = service?.backend ?? null
+      if (dispose && mounted !== backend) {
+        dispose()
+        dispose = null
+      }
       const state = wanted + '/' + Boolean(dispose)
       if (state !== lastState) {
         lastState = state
         trace('mount: sync wanted=' + wanted + ' mounted=' + Boolean(dispose))
       }
       if (wanted && !dispose) {
-        const offs = [registerReportTool(toolsCtx), registerFindTool(toolsCtx), registerInboxAddTool(toolsCtx), registerInboxListTool(toolsCtx)]
-          .filter(off => typeof off === 'function')
+        const offs = []
+        try {
+          const registrations = [registerReportTool, registerFindTool, registerInboxAddTool, registerInboxListTool]
+          if (backend) registrations.push(registerEditor)
+          for (const register of registrations) {
+            const off = register(toolsCtx,backend,reportDir)
+            if (typeof off !== 'function') throw new Error(`Registration failed: ${register.name}`)
+            offs.push(off)
+          }
+          mounted = backend
+        } catch (error) {
+          for (const off of offs.reverse()) { try { off() } catch {} }
+          trace('mount: '+error.message)
+          return
+        }
         trace('mount: tools mounted=' + offs.length)
         if (offs.length) {
           dispose = () => { for (const off of offs) { try { off() } catch {} } }
@@ -238,6 +259,31 @@ async function handle(ctx, req, res, peer) {
     if (payload.action === 'list') {
       const collected = await collect(ctx, payload.sessionId)
       send(res, 200, { ok: true, ...collected })
+      return
+    }
+    if (payload.action === 'procedure.migration') {
+      const project = knownProjectPath(ctx,payload.projectPath)
+      const backend = ctx.get('heipmProcedures')?.backend
+      if (!backend) throw new Error('Global procedures unavailable')
+      send(res,200,{ok:true,result:backend.migration(project,payload.op)})
+      return
+    }
+    if (payload.action === 'procedure.card') {
+      const project = payload.projectPath === null ? 'global' : knownProjectPath(ctx,payload.projectPath)
+      const backend = ctx.get('heipmProcedures')?.backend
+      if (!backend) throw new Error('Global procedures unavailable')
+      if (payload.card?.inbox || !['create','update','save','delete','publish','reject'].includes(payload.card?.op)) throw new Error('Invalid panel action')
+      if (payload.card.op==='publish' && payload.projectPath===null) throw new Error('Select a project')
+      const result = backend.mutate(project,payload.card)
+      send(res,200,{ok:true,result})
+      return
+    }
+    if (payload.action === 'procedure.fields') {
+      const backend = ctx.get('heipmProcedures')?.backend
+      if (!backend) throw new Error('Global procedures unavailable')
+      const fields = backend.fields(String(payload.name ?? ''))
+      if (!fields) throw new Error('找不到卡：' + payload.name)
+      send(res,200,{ok:true,result:fields})
       return
     }
     if (payload.action === 'save') {
@@ -667,7 +713,7 @@ async function collect(ctx, requestedSessionId) {
       root,
       rootDisplayPath: shortPath(root),
       directories,
-      inventory: await inventory(ctx, workspacePath),
+      inventory: await inventory(ctx, workspacePath, true),
     })
   }
 
@@ -677,6 +723,7 @@ async function collect(ctx, requestedSessionId) {
     candidates: CANDIDATES,
     generatedAt: new Date().toISOString(),
     proceduresEnabled: Boolean(ctx.get('heipmProcedures')),
+    sharedProcedures: ctx.get('heipmProcedures')?.backend?.inventory() ?? null,
     questEnabled: questListEnabled(),
     globals,
     projects,
@@ -785,13 +832,13 @@ function chainDirectories(root, start) {
   return directories
 }
 
-async function inventory(ctx, projectPath) {
+async function inventory(ctx, projectPath, compact = false) {
   // Inventory always reads from the workspace directory itself, never a guessed parent.
   const base = path.resolve(projectPath)
 
   return {
     skills: await listSkillInventory(ctx, base),
-    procedures: await listProcedureInventory(ctx, base),
+    procedures: compact && ctx.get('heipmProcedures')?.backend ? {global:true,items:[]} : await listProcedureInventory(ctx, base),
   }
 }
 
@@ -887,7 +934,11 @@ async function stampScope(ctx, payload = {}) {
       await fileToken(fs, table.shared.filePath),
     ]),
   }
-  if (!payload.projectPath) return { stamps }
+  if (!payload.projectPath) {
+    const shared = ctx.get('heipmProcedures')?.backend
+    if (shared) stamps.procedures = digestOf(['global',...shared.stamps()])
+    return { stamps }
+  }
 
   const base = path.resolve(knownProjectPath(ctx, payload.projectPath))
   const root = await findProjectRoot(fs, base)
@@ -911,8 +962,9 @@ async function stampScope(ctx, payload = {}) {
   }
   stamps.skills = digestOf(skillParts)
 
-  const procedureParts = []
-  for (const relative of [...PROCEDURE_ROOTS, PROCEDURE_DIR]) {
+  const backend = ctx.get('heipmProcedures')?.backend
+  const procedureParts = backend ? ['global',...backend.stamps()] : []
+  for (const relative of backend ? [] : [...PROCEDURE_ROOTS, PROCEDURE_DIR]) {
     const procedureRoot = path.join(base, ...relative.split('/'))
     const entries = await listDirSafe(ctx, procedureRoot)
     const markdown = entries ? entries.filter(entry => String(entry.name).endsWith('.md')) : []
@@ -990,6 +1042,8 @@ function procedureRole(name) {
 }
 
 async function listProcedureInventory(ctx, projectPath) {
+  const backend = ctx.get('heipmProcedures')?.backend
+  if (backend) return backend.inventory()
   const fs = ctx.get('fs')
   const found = []
   const seen = new Set()
@@ -1547,11 +1601,19 @@ async function setQuestState(ctx, payload) {
     error.code = 'stale'
     throw error
   }
+  const accepted = state==='done' && db.prepare('SELECT state FROM item WHERE id=?').get(itemId)?.state==='awaiting'
   try {
     setItemState(db, itemId, state)
   } catch (error) {
     error.statusCode = 400
     throw error
+  }
+  if (accepted) {
+    const backend = ctx.get('heipmProcedures')?.backend
+    if (backend) {
+      try { backend.accept(projectPath,'task:'+itemId,'panel-confirmed') }
+      catch (error) { trace('procedure review failed: '+error.message) }
+    }
   }
   return readQuestList(ctx, payload)
 }

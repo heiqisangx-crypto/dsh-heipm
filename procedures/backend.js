@@ -1,0 +1,152 @@
+import { eventHealth } from './tools.js'
+import { defaultFile, deleteCard, insertVersion, lookupCard, sharedCards, transaction } from './store.js'
+import { createNotes } from './notes.js'
+import { createEditor } from './editor.js'
+import { commandView } from './commands.js'
+import { createLedger } from './ledger.js'
+import { createAcceptance } from './accept.js'
+import { inspectCard, summarize } from './review.js'
+import { searchCards } from './search.js'
+import { previewLegacy } from './preview.js'
+import { importLegacy } from './import.js'
+import { backupStore } from './backup.js'
+import { realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createRetrieval } from './retrieval.js'
+import { purgeCardRows, readStructure } from './structure.js'
+import { renderCardMarkdown } from './model.js'
+import { createSync } from './sync.js'
+import { dirname, join } from 'node:path'
+
+export function createBackend(db, directory = join(dirname(defaultFile()),'snapshots')) {
+  const ledger = createLedger(db)
+  db.exec(`CREATE TABLE IF NOT EXISTS reports(
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL REFERENCES cards, rev INTEGER NOT NULL,
+    project TEXT NOT NULL, session TEXT NOT NULL, result TEXT NOT NULL,
+    actual REAL, baseline REAL, perfect INTEGER NOT NULL, reason TEXT NOT NULL,
+    created TEXT DEFAULT CURRENT_TIMESTAMP) STRICT;
+    CREATE INDEX IF NOT EXISTS reports_card ON reports(id,seq);
+    CREATE TABLE IF NOT EXISTS report_receipt(project TEXT, session TEXT, call TEXT, reply TEXT NOT NULL,
+      PRIMARY KEY(project,session,call)) STRICT`)
+  const hasLegacy = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_rows'")
+  const recent = db.prepare("SELECT outcome AS result FROM usage_event WHERE kind='report' AND card=? ORDER BY seq")
+  function health(id,card) {
+    const old = hasLegacy.get() ? db.prepare(`SELECT json_extract(text,'$.result') AS result FROM legacy_rows
+      WHERE kind='event' AND id=? ORDER BY json_extract(text,'$.date'),rowid`).all(id) : []
+    return eventHealth(old.concat(recent.all(id)),card)
+  }
+  function report({ card, result, project, steps, reason, perfect }, exec) {
+    return transaction(db, () => {
+      const receipt = exec?.agent?.id && exec.callId ? [project,String(exec.agent.id),String(exec.callId)] : null
+      const replay = receipt && db.prepare('SELECT reply FROM report_receipt WHERE project=? AND session=? AND call=?').get(...receipt)
+      if (replay) return JSON.parse(replay.reply)
+    const row = lookupCard(db,card)
+    if (!row) throw new Error('卡库里没有这张卡：' + card)
+    const meta = db.prepare("SELECT value FROM version_meta WHERE card_id=? AND rev=? AND key='首发步数'").get(row.id, row.rev)
+    const baseline = meta && /^\d+$/.test(meta.value) ? Number(meta.value) : null
+      const actual = steps == null ? ledger.measuredSteps(project,exec,row) : Number.isFinite(Number(steps)) ? Number(steps) : null
+      const delta = actual == null || baseline == null ? null : actual - baseline
+      let baselineUpdated = null
+      if (result==='success' && Number.isSafeInteger(actual) && actual>0 && actual<baseline) {
+        const card = readStructure(db, row)
+        card.meta['首发步数'] = String(actual)
+        insertVersion(db,{...row,body:renderCardMarkdown(card),reviewed:true})
+        baselineUpdated = {from:baseline,to:actual}
+      }
+      ledger.event(project,exec,'report',{id:row.id,rev:row.rev,outcome:result,baseline,steps:actual,perfect,reason})
+      // Health lives in usage_event now, so the old reports trigger no longer invalidates retrieval.
+      db.exec('UPDATE catalog_clock SET tick=tick+1 WHERE singleton=1')
+      const reply = {card,result,health:health(row.id,card),baseline,actual,delta,baselineUpdated}
+      if (receipt) db.prepare('INSERT INTO report_receipt VALUES(?,?,?,?)').run(...receipt,JSON.stringify(reply))
+      return reply
+    })
+  }
+  const notes = createNotes(db,directory)
+  const sync = createSync(db)
+  const retrieve = createRetrieval(db,ledger)
+  const acceptance = createAcceptance(db)
+  acceptance.resume()
+  const ranking = db.prepare('SELECT weight FROM recommendations WHERE card=? AND rev=? ORDER BY review DESC LIMIT 1')
+  function publishPending(project,input) {
+    return transaction(db,()=>{
+      const row = pending(project).find(r=>r.id===input.id && r.rev===input.rev)
+      if (!row) throw new Error('Stale private card')
+      return insertVersion(db,{...row,body:input.body,source:project,reviewed:true})
+    })
+  }
+  const editCard = createEditor(db,notes,{
+    pending, publish:publishPending, summarize, flags:inspectCard,
+    reject: rejectPending,
+    sync: { exportCards: dir => sync.exportCards(dir, sharedCards(db)), changes: sync.changes, apply: sync.applyChanges },
+  })
+  function inventory() {
+    const items = sharedCards(db).map(({id,rev,name,body})=>({
+      id,version:rev,slug:name,name:name+'.md',path:`procedures:${id}`,displayPath:`SQLite · v${rev}`,
+      role:'card',kind:'card',root:'global',size:Buffer.byteLength(body),exists:true,
+      content:body,tooLarge:false,error:null,
+    }))
+    return {global:true,items,roots:['global'],dir:'global',dirDisplay:'SQLite',templates:[],missing:[],legacy:[]}
+  }
+  function mutate(project,input) {
+    if (input.scope!=='global') throw new Error('Global confirmation required')
+    if (input.op==='publish') {
+      if (!input.reviewed || !/^# +\S/m.test(input.body)) throw new Error('Review required')
+      return publishPending(project,input)
+    }
+    if (input.op==='reject') return rejectPending(project,input)
+    if (input.op==='delete') {
+      const row = lookupCard(db,input.name)
+      if (!row || row.id!==input.id || row.rev!==input.rev) throw new Error('Stale card')
+      deleteCard(db,row)
+      return {deleted:true}
+    }
+    return editCard(project,input)
+  }
+  function pending(project) {
+    if (!hasLegacy.get()) return []
+    return db.prepare(`SELECT DISTINCT v.id,v.rev,v.name,v.body FROM versions v JOIN cards c USING(id,rev)
+      JOIN legacy_cards l ON l.id=v.id WHERE l.project=? AND c.deleted=0 AND v.shared=0 ORDER BY v.name`).all(realpathSync(project))
+  }
+
+  db.exec(`CREATE TABLE IF NOT EXISTS rejections(
+    seq INTEGER PRIMARY KEY, card_id TEXT NOT NULL, project TEXT NOT NULL, name TEXT NOT NULL,
+    digest TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+    created TEXT DEFAULT CURRENT_TIMESTAMP) STRICT`)
+
+  /** Rejecting a private draft drops it from the review list but keeps an audit line. */
+  function rejectPending(project, input) {
+    return transaction(db, () => {
+      const row = pending(project).find(item => item.id === input.id && item.rev === input.rev)
+      if (!row) throw new Error('Stale private card')
+      purgeCardRows(db, row.id)
+      for (const sql of ['DELETE FROM versions WHERE id=?','DELETE FROM aliases WHERE id=?',
+        'DELETE FROM origins WHERE id=?','DELETE FROM legacy_cards WHERE id=?','DELETE FROM cards WHERE id=?']) {
+        db.prepare(sql).run(row.id)
+      }
+      const digest = createHash('sha256').update(String(row.body ?? '').replace(/^\uFEFF/, '').replaceAll('\r\n', '\n')).digest('hex')
+      db.prepare('INSERT INTO rejections(card_id,project,name,digest,reason) VALUES(?,?,?,?,?)')
+        .run(row.id, realpathSync(project), row.name, digest, String(input.reason ?? ''))
+      return { rejected: true, name: row.name }
+    })
+  }
+
+  function migration(project,op) {
+    if (op==='preview') return previewLegacy([project])
+    if (op==='pending') return {items:pending(project)}
+    if (op!=='import') throw new Error('Unsupported operation')
+    const backup = backupStore(db,join(directory,'backups'))
+    return {backup,...importLegacy(db,[project])}
+  }
+  return {
+    migration,
+    ...notes, editCard, command:commandView(db,directory,notes), inventory, mutate, ledger,
+    retrieve, ...acceptance, weight:row=>ranking.get(row.id,row.rev)?.weight ?? 0,
+    search: keyword => searchCards(db, keyword),
+    fields: name => { const row = lookupCard(db, name); return row ? { id: row.id, rev: row.rev, card: readStructure(db, row) } : null },
+    sync: { exportCards: (dir) => sync.exportCards(dir, sharedCards(db)), changes: sync.changes, apply: sync.applyChanges },
+    lookup:name=>lookupCard(db,name),
+    stamps:()=>db.prepare('SELECT id,rev FROM cards WHERE deleted=0 ORDER BY id').all().map(r=>r.id+':'+r.rev),
+    cards:()=>sharedCards(db), health, report,
+    script:()=>({file:'',path:'',exists:false,hint:'全局卡不自动关联项目脚本，请先核对来源。'}),
+  }
+}

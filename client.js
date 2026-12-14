@@ -50,8 +50,8 @@ window.__ModuleLoader__.load({
       'group.projects': 'Projects',
       'scope.dsh': 'DSH global',
       'scope.shared': 'Shared global',
-      'global.scoped.title': 'Global group: constraints only',
-      'global.scoped.body': 'Skills and procedures are counted per project. Pick a project on the left to inspect them.',
+      'global.scoped.title': 'Project selection required',
+      'global.scoped.body': 'Pick a project on the left to inspect this section.',
       'global.scoped.body.basic': 'Skills are counted per project. Pick a project on the left to inspect them.',
       'action.retry': 'Try again',
       'action.reload': 'Reload',
@@ -115,7 +115,7 @@ window.__ModuleLoader__.load({
       'section.skills.title': 'Skills',
       'section.skills.desc': 'Reusable instruction packs discovered from the project.',
       'section.procedures.title': 'Procedures',
-      'section.procedures.desc': 'Recorded pitfalls and their fixes, kept under .dsh/dsh-heipm/procedures/.',
+      'section.procedures.desc': 'Find past fixes, reusable steps and checks.',
       'section.quest.title': 'Task list',
       'section.quest.desc': 'Requirements and subtasks stored in .dsh/dsh-heipm/quest.db; tick a subtask to cycle its state.',
       'section.quest.title': 'Task list',
@@ -170,8 +170,8 @@ window.__ModuleLoader__.load({
       'group.projects': '项目',
       'scope.dsh': 'DSH 全局',
       'scope.shared': '共享全局',
-      'global.scoped.title': '全局分组仅支持约束',
-      'global.scoped.body': '技能与经验流程按项目统计，请在左侧选择具体项目查看。',
+      'global.scoped.title': '请选择项目',
+      'global.scoped.body': '请在左侧选择具体项目查看此分区。',
       'global.scoped.body.basic': '技能按项目统计，请在左侧选择具体项目查看。',
       'action.retry': '重试',
       'action.reload': '重新加载',
@@ -235,7 +235,7 @@ window.__ModuleLoader__.load({
       'section.skills.title': '技能',
       'section.skills.desc': '从项目中发现的、可复用的指令包。',
       'section.procedures.title': '经验流程',
-      'section.procedures.desc': '记录踩坑与解法的经验流程，存放在 .dsh/dsh-heipm/procedures/ 下。',
+      'section.procedures.desc': '查找已解决的问题，复用操作步骤和验证方法。',
       'section.quest.title': '任务清单',
       'section.quest.desc': '存放在 .dsh/dsh-heipm/quest.db 的需求与子任务；点勾选框切换状态。',
       'empty.skills.title': '未发现技能目录',
@@ -2407,6 +2407,7 @@ window.__ModuleLoader__.load({
             if (!previous) return
             if (scope.kind === 'global') {
               if (previous.globals !== stamps.globals) refreshRef.current(scope, 'constraints')
+              if (previous.procedures !== stamps.procedures) setReloadKey(k=>k+1)
               return
             }
             if (previous.constraints !== stamps.constraints) refreshRef.current(scope, 'constraints')
@@ -2442,6 +2443,7 @@ window.__ModuleLoader__.load({
           if (!previous) return previous
           return {
             ...previous,
+            sharedProcedures: result.inventory?.procedures?.global ? result.inventory.procedures : previous.sharedProcedures,
             projects: (previous.projects || []).map(entry => {
               if (entry.path !== result.projectPath) return entry
               return {
@@ -2528,6 +2530,10 @@ window.__ModuleLoader__.load({
 
       function renderSection() {
         if (!data || !scope) return null
+        if (activeSection.key === 'procedures' && data.sharedProcedures) {
+          const project = {path:scope.project?.path ?? null,inventory:{procedures:data.sharedProcedures}}
+          return h(ProceduresSectionLazy,{t,project,onReload:reload})
+        }
         if (scope.kind === 'global' && activeSection.key !== 'constraints') {
           return h(Placeholder, {
             title: t('global.scoped.title'),

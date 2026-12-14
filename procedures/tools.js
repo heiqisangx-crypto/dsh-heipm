@@ -131,7 +131,7 @@ function slugOf(projectPath, sessionsRoot) {
   return match || null
 }
 
-export async function registerCommands(commands, ctx) {
+export async function registerCommands(commands, ctx, backend) {
   const buildArgs = (entry, dir, tokens, invocation) => (entry.name === 'proc-probe'
     ? probeArgs(dir, tokens, invocation, ctx)
     : entry.args(dir, tokens, invocation))
@@ -141,9 +141,11 @@ export async function registerCommands(commands, ctx) {
     description: `${entry.title} · ${entry.description}`,
     ...(entry.input ? { input: entry.input } : {}),
     handler: async invocation => {
-      const dir = cardsDir(ctx, invocation)
       const tokens = tokensOf(invocation)
-      const result = await runTool(entry.script, buildArgs(entry, dir, tokens, invocation), entry.timeoutMs)
+      const run = dir => runTool(entry.script, buildArgs(entry, dir, tokens, invocation), entry.timeoutMs)
+      const result = backend
+        ? await backend.command(entry.name,projectOf(ctx,invocation) || process.cwd(),tokens,run)
+        : await run(cardsDir(ctx, invocation))
       return { kind: result.ok ? 'success' : 'error', text: result.text }
     },
   }))
@@ -174,6 +176,9 @@ export function readEvents(file) {
 /** 连续失败到阈值就视为失效；worse 只要最近出现过就提醒。 */
 export function cardHealth(file, card, size = HEALTH_WINDOW) {
   const all = readEvents(file).filter(event => event && event.card === card && REPORT_RESULTS.includes(event.result))
+  return eventHealth(all, card, size)
+}
+export function eventHealth(all, card, size = HEALTH_WINDOW) {
   const recent = all.slice(-size)
   let streak = 0
   for (let i = all.length - 1; i >= 0; i--) {
@@ -193,7 +198,7 @@ export function recordReport(dir, event) {
 }
 
 /** 项目目录：显式参数优先，其次本会话所在工作区，最后退回 cwd。 */
-function reportDir(ctx, exec, explicit) {
+export function reportDir(ctx, exec, explicit) {
   if (typeof explicit === 'string' && explicit.trim()) return path.resolve(explicit.trim())
   const agent = exec && exec.agent
   try {
@@ -235,7 +240,7 @@ const REPORT_OUTPUT = {
   },
 }
 
-export function registerReportTool(ctx) {
+export function registerReportTool(ctx, backend) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
   const tool = {
     name: 'proc_report',
@@ -252,6 +257,7 @@ export function registerReportTool(ctx) {
       const reason = String(args.reason || '').trim()
       if (result !== 'success' && !reason) throw new Error('失败或变差时必须写 reason：缺什么、为什么没成')
       const project = reportDir(ctx, exec, args.projectPath)
+      if (backend) return reportResult(backend.report({ ...args, card, result, reason, project }, exec))
       const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
       if (!existsSync(dir) || !readdirSync(dir).some(file => file === card + '.md')) {
         throw new Error('卡库里没有这张卡：' + card + '（先建卡，或用 proc-audit 看现有卡名）')
@@ -290,6 +296,10 @@ export function registerReportTool(ctx) {
         } catch {}
       }
       const health = cardHealth(file, card)
+      return reportResult({card, result, health, baseline, actual, delta, baselineUpdated})
+    },
+  }
+  function reportResult({card, result, health, baseline, actual, delta, baselineUpdated}) {
       let hint = health.verdict === 'suspect'
         ? '这张卡最近连续失败 ' + health.streak + ' 次，已标为疑似失效：下个 agent 别再照抄，先把它修好。'
         : (health.verdict === 'worse' ? '这张卡最近让问题变大过，照做前先确认前提还成立。' : '')
@@ -309,7 +319,6 @@ export function registerReportTool(ctx) {
       if (delta !== null && delta !== undefined) out.delta = delta
       if (baselineUpdated) out.baselineUpdated = baselineUpdated
       return out
-    },
   }
   let off = null
   try {
@@ -343,7 +352,7 @@ function inboxFile(ctx, exec, explicit) {
 }
 
 /** 只认 `## 待整理` 段里的 `- ` 行；遇到下一个 `##` 就停。 */
-function parseInbox(text) {
+export function parseInbox(text) {
   const lines = String(text || '').split(/\r?\n/)
   const start = lines.findIndex(line => line.trim() === INBOX_HEADING)
   if (start < 0) return { lines, start: -1, items: [] }
@@ -378,7 +387,7 @@ function fingerprints(text) {
 }
 
 /** 只有「强指纹有交集 + 弱锚点有交集」才返回，其它一律当新条目。 */
-function findTwin(items, note) {
+export function findTwin(items, note) {
   const next = fingerprints(note)
   if (!next.strong.size) return null
   for (const item of items) {
@@ -459,7 +468,7 @@ const INBOX_LIST_OUTPUT = {
   },
 }
 
-export function registerInboxAddTool(ctx) {
+export function registerInboxAddTool(ctx, backend) {
   const tool = {
     name: 'proc_inbox_add',
     description: 'Append one line to the procedures inbox (_inbox.md, section "## 待整理"). Call it the moment you hit a pitfall — before the memory fades. Idempotent: the same note twice does not duplicate.',
@@ -472,6 +481,7 @@ export function registerInboxAddTool(ctx) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date 必须是 YYYY-MM-DD')
       const kind = String(args.kind || 'pit').trim()
       const projectRoot = reportDir(ctx, exec, args.projectPath)
+      if (backend) return backend.addNote({project:projectRoot,note,date,kind,card:args.card})
       /* 三种出口：新坑进 inbox，卡待修进卡的「待修」行，工具 bug 进 _toolbugs.md。 */
       if (kind === 'toolbug') {
         const bugFile = path.join(projectRoot, '.dsh', 'dsh-heipm', '_toolbugs.md')
@@ -532,13 +542,14 @@ export function registerInboxAddTool(ctx) {
   return registerToolSafely(ctx, tool, 'proc_inbox_add')
 }
 
-export function registerInboxListTool(ctx) {
+export function registerInboxListTool(ctx, backend) {
   const tool = {
     name: 'proc_inbox_list',
     description: 'List pending pitfall notes from the procedures inbox (_inbox.md, section "## 待整理") with their real file line numbers.',
     parameters: INBOX_LIST_SCHEMA,
     output: { schema: INBOX_LIST_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
     async execute(args, exec) {
+      if (backend) return backend.listNotes(reportDir(ctx,exec,args.projectPath))
       const file = inboxFile(ctx, exec, args.projectPath)
       if (!existsSync(file)) return { total: 0, path: file, items: [] }
       const parsed = parseInbox(readFileSync(file, 'utf8'))
@@ -551,7 +562,7 @@ export function registerInboxListTool(ctx) {
 // ---- 卡片检索（proc_find） ----
 // 只回「卡名 + 触发条件 + 锚点」，不回正文：让"查一下"比"自己试"更便宜。
 
-const CARD_SKIP = new Set(['_inbox.md', 'INDEX.template.md', 'card-template.md', 'CLASSIFY.md'])
+export const CARD_SKIP = new Set(['_inbox.md', 'INDEX.template.md', 'card-template.md', 'CLASSIFY.md'])
 
 /* 取二级段落的正文：从 `## 名字` 到下一个 `##` 之前。 */
 function sectionBody(text, name) {
@@ -581,7 +592,7 @@ function shortLines(lines, limit) {
   return out
 }
 
-function parseCard(file, text) {
+export function parseCard(file, text) {
   const head = /^#\s+(.+)$/m.exec(text)
   const trigger = /^>\s*\*\*触发\*\*[:：]\s*(.+)$/m.exec(text)
   const anchorLine = /^>\s*\*\*锚点\*\*[:：]\s*(.+)$/m.exec(text)
@@ -608,26 +619,32 @@ function scriptInfo(dir, line) {
   return { file, path: full, exists, hint: line.length > 120 ? line.slice(0, 119) + '…' : line }
 }
 
-export function findCards(dir, keyword, limit = 5) {
+export function findCards(dir, keyword, limit = 5, backend) {
   const words = String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean)
   if (!words.length) return { total: 0, shown: 0, cards: [], hint: '给一个任务词，例如「拖动」「导出」「截图」' }
   let files = []
   try {
-    files = readdirSync(dir).filter(file => file.endsWith('.md') && !CARD_SKIP.has(file))
-  } catch {
+    files = backend
+      ? (backend.search ? backend.search(keyword) : backend.cards())
+      : readdirSync(dir).filter(file => file.endsWith('.md') && !CARD_SKIP.has(file))
+  } catch (error) {
+    if (backend) throw error
     return { total: 0, shown: 0, cards: [], hint: '卡库目录不存在：先建 procedures/ 或直接做任务' }
   }
   const hits = []
   for (const file of files) {
     let text = ''
-    try { text = readFileSync(path.join(dir, file), 'utf8') } catch { continue }
-    const card = parseCard(file, text)
+    if (!backend) {
+      try { text = readFileSync(path.join(dir, file), 'utf8') } catch { continue }
+    }
+    const card = backend ? parseCard(file.name + '.md',file.body) : parseCard(file, text)
+    if (backend) card.id = file.id
     const hay = (card.name + ' ' + card.title + ' ' + card.trigger + ' ' + card.anchors).toLowerCase()
     let score = 0
     for (const word of words) if (hay.includes(word)) score++
-    if (score > 0) hits.push({ ...card, score })
+    if (score > 0) hits.push({ ...card, score, weight:backend?.weight?.(file) ?? 0 })
   }
-  hits.sort((a, b) => b.score - a.score || a.name.length - b.name.length)
+  hits.sort((a, b) => b.score - a.score || b.weight - a.weight || a.name.length - b.name.length)
   const file = eventsFile(dir)
   const cards = hits.slice(0, limit).map(hit => {
     const card = { card: hit.name, trigger: hit.trigger, anchors: hit.anchors }
@@ -635,8 +652,8 @@ export function findCards(dir, keyword, limit = 5) {
     if (hit.flow.length) card.flow = hit.flow
     if (hit.checks.length) card.checks = hit.checks
     /* 声明了脚本才带字段；exists=false 说明卡和脚本已经脱节。 */
-    if (hit.script) card.script = scriptInfo(dir, hit.script)
-    card.verdict = cardHealth(file, hit.name).verdict
+    if (hit.script) card.script = backend ? backend.script(hit.script,dir) : scriptInfo(dir, hit.script)
+    card.verdict = (backend ? backend.health(hit.id,hit.name) : cardHealth(file, hit.name)).verdict
     return card
   })
   const hasFlow = cards.some(card => Array.isArray(card.flow))
@@ -644,7 +661,7 @@ export function findCards(dir, keyword, limit = 5) {
     total: hits.length,
     shown: cards.length,
     cards,
-    hint: hits.length
+    hint: cards.some(c=>c.verdict!=='ok') ? '可疑卡先核对前提，不直接执行。' : hits.length
       ? (hasFlow
         ? '照着 flow 一步步做，checks 全过再调 proc_report 记结果'
         : '命中就挑一张打开照做；做完调 proc_report 记结果')
@@ -663,12 +680,12 @@ const FIND_SCHEMA = {
   additionalProperties: false,
 }
 
-export function registerFindTool(ctx) {
+export function registerFindTool(ctx, backend) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
   const tool = {
     name: 'proc_find',
     description: 'Find procedure cards by task words. Returns only card name + trigger + anchors (never the full text), '
-      + 'so checking is cheaper than improvising. Call it at the start of a task and whenever the same problem shows up twice.',
+      + 'Use for specific development issues, not casual conversation. Reuse results until the issue changes or recurs.',
     parameters: FIND_SCHEMA,
     output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
     async execute(args, exec) {
@@ -677,7 +694,8 @@ export function registerFindTool(ctx) {
       const project = reportDir(ctx, exec, args.projectPath)
       const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
       const limit = Math.max(1, Math.min(Number(args.limit) || 5, 20))
-      return findCards(dir, keyword, limit)
+      const load = () => findCards(dir, keyword, limit, backend)
+      return backend?.retrieve ? backend.retrieve(project,exec,keyword,limit,load) : load()
     },
   }
   let off = null

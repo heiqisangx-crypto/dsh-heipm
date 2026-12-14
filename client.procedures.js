@@ -21,6 +21,40 @@ window.__ModuleLoader__.load({
       .pm-chip-wrap .pm-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .pm-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: var(--dsw-alias-border-l1); }
       .pm-dot.on { background: var(--pm-accent); }
+      .pm-proc-bar, .pm-proc-actions, .pm-proc-pending {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
+      }
+      .pm-proc-bar { padding: 14px 24px 0; font-size: 12.5px; gap: 10px; }
+      .pm-proc-bar strong { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+      .pm-proc-bar .pm-proc-count { border-radius: 12px; padding: 2px 8px; font-size: 11px;
+        background: var(--pm-accent-soft); color: var(--pm-accent-strong); font-variant-numeric: tabular-nums; }
+      .pm-proc-field { box-sizing: border-box; min-width: 0; max-width: 100%; border-radius: 8px; padding: 7px 10px;
+        border: 1px solid var(--dsw-alias-border-l1); font: inherit; font-size: 12.5px;
+        color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); }
+      .pm-proc-field:focus { outline: 2px solid var(--pm-accent-ring); outline-offset: 1px; }
+      .pm-proc-bar input { flex: 1 1 210px; max-width: min(360px,100%); }
+      .pm-proc-bar > .pm-proc-actions { margin-inline-start: auto; }
+      .pm-proc-bar .pm-btn { white-space: nowrap; }
+      .pm-proc-pending, .pm-proc-bar [role=alert] { flex-basis: 100%; max-height: 140px; overflow: auto; }
+      .pm-proc-pending .pm-btn { white-space: normal; overflow-wrap: anywhere; }
+      .pm-proc-bar [role=alert] { color: var(--dsw-alias-state-error-primary); }
+      .pm-proc-editor { display: flex; flex-direction: column; gap: 10px; }
+      .pm-form { display: flex; flex-direction: column; gap: 14px; }
+      .pm-form-block { display: flex; flex-direction: column; gap: 6px; }
+      .pm-form-label { font-size: 11px; font-weight: 600; letter-spacing: .02em;
+        color: var(--dsw-alias-label-secondary); text-transform: uppercase; }
+      .pm-form-row { display: flex; align-items: flex-start; gap: 6px; }
+      .pm-form-row > input, .pm-form-row > textarea, .pm-form-row > select { flex: 1 1 auto; }
+      .pm-form-row > select { flex: 0 0 96px; }
+      .pm-form-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .pm-form-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px;
+        border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1);
+        background: var(--dsw-alias-bg-layer-2); font-size: 11.5px; }
+      .pm-form-chip button { border: 0; background: transparent; color: var(--dsw-alias-label-secondary);
+        cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 4px; border-radius: 999px; }
+      .pm-form-chip button:hover { background: var(--pm-accent-soft); color: var(--pm-accent-strong); }
+      .pm-form-add { align-self: flex-start; }
+      .pm-proc-editor textarea { flex: 1; min-height: 160px; resize: vertical; font-family: ui-monospace, monospace; line-height: 1.6; }
       .pm-proc-split {
         flex: 1 1 auto; min-height: 0; display: flex; margin-top: 12px;
         border-top: 1px solid var(--dsw-alias-border-l1);
@@ -130,6 +164,21 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-heipm/procedures'
 
     const EN = {
+      'global.scope': 'Shared library',
+      'global.search': 'Search titles and content',
+      'global.new': 'New card', 'global.edit': 'Edit', 'global.delete': 'Delete',
+      'global.save': 'Save globally', 'global.cancel': 'Cancel', 'global.name': 'Card name',
+      'global.confirm': 'This affects all projects. Confirm that this content is safe to share.',
+      'global.remove': 'Delete this shared card from all projects?',
+      'global.empty': 'No matching shared cards.',
+      'global.import': 'Import project cards', 'global.review':'Review private imports',
+      'global.counts':'Cards / duplicates / conflicts / warnings', 'global.question':'Back up and import privately? Source files stay unchanged.',
+      'global.none':'No private cards to review.',
+      'global.reject':'Reject', 'global.rejectAsk':'Discard this private draft? The source file is not changed.',
+      'form.title':'Title', 'form.summary':'When it applies', 'form.triggers':'Triggers', 'form.anchors':'Anchors',
+      'form.steps':'Steps', 'form.checks':'Checks', 'form.anti':'Dead ends', 'form.notes':'Notes',
+      'form.add':'+ Add', 'form.wrong':'Dead end', 'form.why':'Why it fails', 'form.meta':'Extra fields',
+      'step.step':'Step', 'step.preferred':'Preferred', 'step.blocked':'Blocked',
       'col.preview': 'Preview',
       'empty.procedures.title': 'No procedures yet',
       'empty.procedures.body': 'Create procedures/ in this project to collect cards. Record one line in procedures/_inbox.md the moment a pitfall costs a retry.',
@@ -170,6 +219,21 @@ window.__ModuleLoader__.load({
     }
 
     const ZH = {
+      'global.scope': '全局知识库',
+      'global.search': '搜索卡名和正文',
+      'global.new': '新建卡片', 'global.edit': '编辑', 'global.delete': '删除',
+      'global.save': '保存到全局', 'global.cancel': '取消', 'global.name': '卡名',
+      'global.confirm': '此变更影响所有项目。请确认已移除私有路径、日志与敏感信息。',
+      'global.remove': '确定从所有项目删除这张共享卡片？',
+      'global.empty': '没有匹配的共享卡片。',
+      'global.import': '导入本项目旧卡', 'global.review':'审阅未发布卡',
+      'global.counts':'卡片 / 重复 / 冲突 / 警告', 'global.question':'备份后导入为私有草稿？不会修改原文件。',
+      'global.none':'没有待审阅的私有卡。',
+      'global.reject':'拒绝', 'global.rejectAsk':'丢弃这张私有草稿？原始文件不会被修改。',
+      'form.title':'标题', 'form.summary':'适用范围', 'form.triggers':'触发', 'form.anchors':'锚点',
+      'form.steps':'流程步骤', 'form.checks':'验券', 'form.anti':'别再来', 'form.notes':'注意',
+      'form.add':'+ 添加', 'form.wrong':'弯路', 'form.why':'为什么不通', 'form.meta':'其他字段',
+      'step.step':'步骤', 'step.preferred':'首选', 'step.blocked':'被挡时',
       'col.preview': '预览',
       'empty.procedures.title': '还没有经验流程',
       'empty.procedures.body': '在本项目创建 procedures/ 以收集卡片。每当一次踩坑多花了重试，就立刻在 procedures/_inbox.md 记一行。',
@@ -578,7 +642,15 @@ window.__ModuleLoader__.load({
       const items = Array.isArray(procedures.items) ? procedures.items : []
       const legacyPaths = new Set((Array.isArray(procedures.legacy) ? procedures.legacy : []).map(entry => entry.path))
       const visible = legacyPaths.size ? items.filter(item => !legacyPaths.has(item.path)) : items
-      const list = visible.filter(item => item.role === 'card' || (!item.role && item.kind === 'card'))
+      const [query,setQuery] = useState('')
+      const [draft,setDraft] = useState(null)
+      const [pending,setPending] = useState(null)
+      const [chipText,setChipText] = useState({})
+      const [saving,setSaving] = useState(false)
+      const [error,setError] = useState('')
+      const term = procedures.global ? query.trim().toLowerCase() : ''
+      const list = visible.filter(item => (item.role === 'card' || (!item.role && item.kind === 'card')) &&
+        (!term || `${item.slug} ${item.content || ''}`.toLowerCase().includes(term)))
       const [selected, setSelected] = useState(() => (list[0] ? list[0].path : null))
       const [collapsed, setCollapsed] = useState(() => loadCollapsedGroups())
       const [previewWidth, setPreviewWidth] = useState(() => loadStoredWidth(previewSpec.key, previewSpec.default, previewSpec.min, previewSpec.max))
@@ -601,12 +673,166 @@ window.__ModuleLoader__.load({
         setSelected(list[0].path)
       }, [active, list.length])
 
+      async function migration(importing) {
+        const request = async op=>(await api({action:'procedure.migration',projectPath:project.path,op})).result
+        setSaving(true)
+        setError('')
+        try {
+          if (importing) {
+            const {counts,duplicates,conflicts,issues,empty} = await request('preview')
+            const info = [counts.cards,duplicates.length,conflicts.length,issues.length].join(' / ')
+            const text = `${t('global.counts')}: ${info}\n${issues.slice(0,5).map(i=>i.reason).join('\n')}`
+            if (empty) { setError(text); return }
+            if (!window.confirm(text+'\n'+t('global.question'))) return
+            await request('import')
+          }
+          setPending((await request('pending')).items)
+        } catch(e) { setError(e.message || String(e)) }
+        finally { setSaving(false) }
+      }
+
+      async function changeCard(card) {
+        const ask = card.op==='delete' ? 'global.remove' : card.op==='reject' ? 'global.rejectAsk' : 'global.confirm'
+        if (saving || !window.confirm(t(ask)+'\n'+card.name)) return
+        setSaving(true)
+        setError('')
+        try {
+          const payload = card.op === 'reject'
+            ? {op:'reject', id:card.id, rev:card.rev, scope:'global', reason:card.reason ?? ''}
+            : card.op === 'save'
+            ? {op:'save', name:card.name, rev:card.rev ?? undefined, reviewed:true, scope:'global', card:card.fields}
+            : {...card, reviewed:true, scope:'global'}
+          const reply = await api({action:'procedure.card',projectPath:project.path,card:payload})
+          setDraft(null)
+          setPending(null)
+          setQuery('')
+          if (onReload) await onReload()
+          if (reply.result?.id) setSelected(`procedures:${reply.result.id}`)
+        } catch (e) { setError(e.message || String(e)) }
+        finally { setSaving(false) }
+      }
+
+      const blankFields = () => ({title:'',summary:'',meta:{},triggers:[],anchors:[],steps:[],checks:[],antipatterns:[],notes:[]})
+
+      function setFields(patch) {
+        setDraft(current => current ? {...current, fields:{...current.fields, ...patch}} : current)
+      }
+
+      async function openEdit(item) {
+        if (saving) return
+        setSaving(true)
+        setError('')
+        try {
+          const reply = await api({action:'procedure.fields',projectPath:project.path,name:item.slug})
+          const fields = reply?.result?.card ?? blankFields()
+          setDraft({op:'save',id:item.id,rev:reply.result.rev,name:item.slug,fields:{...blankFields(),...fields}})
+        } catch (e) { setError(e.message || String(e)) }
+        finally { setSaving(false) }
+      }
+
+      function chipBlock(key, label) {
+        const items = draft.fields[key] || []
+        return h('div',{className:'pm-form-block'},
+          h('div',{className:'pm-form-label'},label),
+          h('div',{className:'pm-form-chips'},
+            items.map((item,index)=>h('span',{key:index,className:'pm-form-chip'},item,
+              h('button',{type:'button',disabled:saving,'aria-label':t('global.delete'),
+                onClick:()=>setFields({[key]:items.filter((_,i)=>i!==index)})},'×'))),
+            h('input',{className:'pm-proc-field',style:{flex:'1 1 120px',maxWidth:'180px'},value:chipText[key]||'',
+              'aria-label':label,placeholder:t('form.add'),disabled:saving,
+              onChange:e=>setChipText(prev=>({...prev,[key]:e.target.value})),
+              onKeyDown:e=>{
+                if(e.key!=='Enter'||!e.target.value.trim())return
+                e.preventDefault()
+                setFields({[key]:[...items,e.target.value.trim()]})
+                setChipText(prev=>({...prev,[key]:''}))
+              }})))
+      }
+
+      function lineBlock(key, label) {
+        const items = draft.fields[key] || []
+        return h('div',{className:'pm-form-block'},
+          h('div',{className:'pm-form-label'},label),
+          items.map((item,index)=>h('div',{key:index,className:'pm-form-row'},
+            h('input',{className:'pm-proc-field',value:item,disabled:saving,
+              onChange:e=>setFields({[key]:items.map((value,i)=>i===index?e.target.value:value)})}),
+            h('button',{type:'button',className:'pm-btn sm',disabled:saving,'aria-label':t('global.delete'),
+              onClick:()=>setFields({[key]:items.filter((_,i)=>i!==index)})},'×'))),
+          h('button',{type:'button',className:'pm-btn sm pm-form-add',disabled:saving,
+            onClick:()=>setFields({[key]:[...items,'']})},t('form.add')))
+      }
+
+      function form() {
+        const f = draft.fields
+        const steps = f.steps || []
+        const anti = f.antipatterns || []
+        return h('div',{className:'pm-preview-scroll pm-proc-editor'},
+          h('div',{className:'pm-form'},
+            draft.rev == null ? h('div',{className:'pm-form-block'},
+              h('div',{className:'pm-form-label'},t('global.name')),
+              h('input',{className:'pm-proc-field',value:draft.name,disabled:saving,
+                onChange:e=>setDraft({...draft,name:e.target.value})})) : null,
+            h('div',{className:'pm-form-block'},
+              h('div',{className:'pm-form-label'},t('form.title')),
+              h('input',{className:'pm-proc-field',value:f.title,disabled:saving,
+                onChange:e=>setFields({title:e.target.value})})),
+            h('div',{className:'pm-form-block'},
+              h('div',{className:'pm-form-label'},t('form.summary')),
+              h('input',{className:'pm-proc-field',value:f.summary||'',disabled:saving,
+                onChange:e=>setFields({summary:e.target.value})})),
+            chipBlock('triggers', t('form.triggers')),
+            chipBlock('anchors', t('form.anchors')),
+            h('div',{className:'pm-form-block'},
+              h('div',{className:'pm-form-label'},t('form.steps')),
+              steps.map((step,index)=>h('div',{key:index,className:'pm-form-row'},
+                h('select',{className:'pm-proc-field',value:step.kind||'step',disabled:saving,
+                  'aria-label':t('form.steps'),
+                  onChange:e=>setFields({steps:steps.map((s,i)=>i===index?{...s,kind:e.target.value}:s)})},
+                  ['step','preferred','blocked'].map(kind=>h('option',{key:kind,value:kind},t('step.'+kind)))),
+                h('input',{className:'pm-proc-field',value:step.text||'',disabled:saving,
+                  onChange:e=>setFields({steps:steps.map((s,i)=>i===index?{...s,text:e.target.value}:s)})}),
+                h('button',{type:'button',className:'pm-btn sm',disabled:saving,'aria-label':t('global.delete'),
+                  onClick:()=>setFields({steps:steps.filter((_,i)=>i!==index)})},'×'))),
+              h('button',{type:'button',className:'pm-btn sm pm-form-add',disabled:saving,
+                onClick:()=>setFields({steps:[...steps,{kind:'step',text:''}]})},t('form.add'))),
+            lineBlock('checks', t('form.checks')),
+            h('div',{className:'pm-form-block'},
+              h('div',{className:'pm-form-label'},t('form.anti')),
+              anti.map((row,index)=>h('div',{key:index,className:'pm-form-row'},
+                h('input',{className:'pm-proc-field',value:row.wrong||'',placeholder:t('form.wrong'),disabled:saving,
+                  onChange:e=>setFields({antipatterns:anti.map((r,i)=>i===index?{...r,wrong:e.target.value}:r)})}),
+                h('input',{className:'pm-proc-field',value:row.why||'',placeholder:t('form.why'),disabled:saving,
+                  onChange:e=>setFields({antipatterns:anti.map((r,i)=>i===index?{...r,why:e.target.value}:r)})}),
+                h('button',{type:'button',className:'pm-btn sm',disabled:saving,'aria-label':t('global.delete'),
+                  onClick:()=>setFields({antipatterns:anti.filter((_,i)=>i!==index)})},'×'))),
+              h('button',{type:'button',className:'pm-btn sm pm-form-add',disabled:saving,
+                onClick:()=>setFields({antipatterns:[...anti,{wrong:'',why:''}]})},t('form.add'))),
+            lineBlock('notes', t('form.notes')),
+          ),
+          h('div',{className:'pm-proc-actions'},
+            h('button',{className:'pm-btn primary',disabled:saving || !(f.title||'').trim() || !draft.name.trim(),
+              onClick:()=>changeCard(draft)},t('global.save')),
+            h('button',{className:'pm-btn',disabled:saving,onClick:()=>{setDraft(null);setError('')}},t('global.cancel'))))
+      }
+
       function preview() {
+        if (procedures.global && draft && draft.fields) return form()
+        if (procedures.global && draft) return h('div',{className:'pm-preview-scroll pm-proc-editor'},
+          h('input',{className:'pm-proc-field','aria-label':t('global.name'),placeholder:t('global.name'),value:draft.name,disabled:saving || draft.op!=='create',onChange:e=>setDraft({...draft,name:e.target.value})}),
+          h('textarea',{className:'pm-proc-field','aria-label':t('global.edit'),value:draft.body,disabled:saving,onChange:e=>setDraft({...draft,body:e.target.value})}),
+          h('div',{className:'pm-proc-actions'},
+            h('button',{className:'pm-btn primary',disabled:saving || !draft.name.trim() || !/^# +\S/m.test(draft.body),onClick:()=>changeCard(draft)},t('global.save')),
+            draft.op==='publish' ? h('button',{className:'pm-btn danger',disabled:saving,
+              onClick:()=>changeCard({op:'reject',id:draft.id,rev:draft.rev,name:draft.name})},t('global.reject')) : null,
+            h('button',{className:'pm-btn',disabled:saving,onClick:()=>{setDraft(null);setError('')}},t('global.cancel'))))
         if (!active) return h('div', { className: 'pm-preview-empty' }, t('procedures.preview.empty'))
         return h('div', { className: 'pm-preview-scroll' },
           h('div', { className: 'pm-preview-head' },
             h('div', { className: 'pm-preview-title' }, active.slug),
             h('div', { className: 'pm-preview-path' }, active.displayPath),
+            procedures.global ? h('div',{className:'pm-proc-actions'},
+              h('button',{className:'pm-btn sm',disabled:saving,onClick:()=>openEdit(active)},t('global.edit')),
+              h('button',{className:'pm-btn sm danger',disabled:saving,onClick:()=>changeCard({op:'delete',id:active.id,rev:active.version,name:active.slug})},t('global.delete'))) : null,
           ),
           active.tooLarge
             ? h('div', { className: 'pm-preview-empty' }, t('procedures.preview.tooLarge'))
@@ -617,7 +843,19 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'pm-section-body' },
-        h(ProceduresSetup, { t, project, onReload }),
+        procedures.global ? h('div',{className:'pm-proc-bar'},
+          h('strong',null,t('global.scope'),h('span',{className:'pm-proc-count'},term ? `${list.length} / ${items.length}` : items.length)),
+          h('input',{className:'pm-proc-field',type:'search','aria-label':t('global.search'),placeholder:t('global.search'),value:query,disabled:!!draft,onChange:e=>setQuery(e.target.value)}),
+          h('div',{className:'pm-proc-actions'},
+            project.path ? h('button',{className:'pm-btn',disabled:saving || !!draft,onClick:()=>migration(true)},t('global.import')) : null,
+            project.path ? h('button',{className:'pm-btn',disabled:saving || !!draft,'aria-expanded':!!pending,onClick:()=>pending ? setPending(null) : migration(false)},t('global.review'),pending ? ` (${pending.length})` : '') : null,
+            h('button',{className:'pm-btn primary',disabled:saving || !!draft,onClick:()=>setDraft({op:'save',name:'',rev:null,fields:blankFields()})},'+ ',t('global.new'))),
+          pending && !draft ? h('div',{className:'pm-proc-pending'},pending.length ? pending.map(row=>h('span',{key:row.id,className:'pm-form-chip'},'',
+            h('button',{type:'button',className:'pm-btn sm',disabled:saving,'aria-label':row.name,
+              onClick:()=>setDraft({...row,op:'publish'})},row.name),
+            h('button',{type:'button',disabled:saving,title:t('global.reject'),'aria-label':t('global.reject'),
+              onClick:()=>changeCard({op:'reject',id:row.id,rev:row.rev,name:row.name})},'×'))) : t('global.none')) : null,
+          error ? h('div',{role:'alert'},error) : null) : h(ProceduresSetup, { t, project, onReload }),
         h('div', { className: 'pm-proc-split', style: { '--pm-preview-width': `${previewWidth}%` } },
           h('div', { className: 'pm-proc-list-wrap' },
             list.length
@@ -641,6 +879,7 @@ window.__ModuleLoader__.load({
                           type: 'button',
                           className: `pm-proc-row${active && active.path === item.path ? ' active' : ''}`,
                           title: item.displayPath,
+                          disabled: procedures.global && (!!draft || saving),
                           onClick: () => setSelected(item.path),
                         },
                           h('span', { className: 'pm-proc-row-title' }, label || item.slug),
@@ -651,7 +890,7 @@ window.__ModuleLoader__.load({
                 }))
               : h('div', { className: 'pm-preview-empty' },
                   h('strong', null, t('empty.procedures.title')),
-                  h('div', null, t('empty.procedures.body')),
+                  h('div', null, t(procedures.global ? 'global.empty' : 'empty.procedures.body')),
                 ),
           ),
           h(ResizeHandle, {
@@ -680,7 +919,7 @@ window.__ModuleLoader__.load({
     }
 
       function ProceduresSectionLocalized(props) {
-        return h(ProceduresSection, { ...props, t })
+        return h(ProceduresSection, { ...props, key:props.project?.path, t })
       }
 
       return { ProceduresSection: ProceduresSectionLocalized }

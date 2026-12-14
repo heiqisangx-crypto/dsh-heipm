@@ -41,12 +41,30 @@ whenToUse: 任务收尾发现够格的坑、用户说「记成卡 / 整理 inbox
 
 ## 四、落盘流程
 
+如果有 `proc_card`，优先走全局库，不改项目文件或快照：
+- `op:read` 加 `name` 读正文。核对可跨项目复用并移除私有路径、日志及敏感值后，才可提交 `reviewed:true`。
+- `op:create` 传 `name` 和完整 `body`；`op:update` 还要带读出的 `id`、`rev`。版本冲突须重读，不盲目覆盖。
+- 整理待办时，从 `proc_inbox_list` 取本次 `path` 和选中项的 `line`、`text`，合为 `inbox` 对象随保存提交。快照过期需重查，保存失败不会消费待办。
+
+仅旧文件模式按以下步骤操作：
+
 1. 先 `proc_inbox_list()` 看待整理清单、`proc_inbox_add(note)` 记新坑（不用自己找插入位置）；工具没挂上才手写 `_inbox.md`
 2. 照 `card-template.md` 起草 → 写成 `<分类>-<现象>.md`
 3. 删掉 inbox 里那一行（**只删那一行**，别动上下文）
 4. 卡若改动了索引，同步 `INDEX.template.md` / 索引文件
 
 ## 五、体检与统计（按需才跑，别预读 README）
+
+SQLite 模式：用户在面板将待验收任务点为完成，或亲自执行 `/proc-accept confirm`（可追加任务编号、需求编号或 `session`），才触发该范围复盘。不要替用户发确认命令。优化仅调整当前版本的同分排序；流程、触发和检查项需核对证据后通过 `proc_card` 修订。
+
+## 七、代为审阅旧卡
+
+用户要求「你自己审」时，不必逐张点面板：
+
+1. `proc_card({op:'pending', limit:50})` 取待发布清单，按 `risky` / `home` / `secret` / `paths` 分类；清单不含正文。
+2. 安全卡直接 `proc_card({op:'publish', id, rev, reviewed:true})` 原样发布。
+3. 有风险卡先 `inspect` 读全文，把绝对路径、用户名、密钥、时间戳/堆栈脱敏，再用 `body` 提交新正文发布。
+4. 脱敏后仍不确定是否可共享的，保留为私有并在汇报里点名，不猜。
 
 用斜杠命令，不要手拼路径：
 
