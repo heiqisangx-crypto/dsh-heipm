@@ -219,6 +219,42 @@ export function addItem(db, requirementId, title, evidence, parentId) {
   })
 }
 
+/**
+ * 批量建子任务：一棵树一次事务、一次 revision。
+ * 标题为空的节点连同它的子树一起跳过，路径写进 failed；parentId 由树决定。
+ */
+export function addItems(db, requirementId, tree) {
+  return inTransaction(db, () => {
+    const req = db.prepare('SELECT id FROM requirement WHERE id = ?').get(requirementId)
+    if (!req) throw new Error('Unknown requirement: ' + requirementId)
+    const row = db.prepare('SELECT COALESCE(MAX(sort), 0) AS sort FROM item WHERE requirement_id = ?').get(requirementId)
+    let sort = Number(row.sort)
+    const added = []
+    const failed = []
+    const walk = (nodes, parentId, at) => {
+      nodes.forEach((node, index) => {
+        const path = `${at}[${index}]`
+        const text = String((node && node.title) || '').trim()
+        if (!text) { failed.push({ path, reason: 'Item title is required' }); return }
+        sort += 1
+        const id = `${requirementId}-i${sort}`
+        const stamp = now()
+        db.prepare('INSERT INTO item(id, requirement_id, parent_id, title, state, evidence, sort, line_no, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)')
+          .run(id, requirementId, parentId, text, 'open', node.evidence ? String(node.evidence) : null, sort, stamp, stamp)
+        added.push({ id, title: text, parentId })
+        if (Array.isArray(node.items) && node.items.length) walk(node.items, id, path + '.items')
+      })
+    }
+    walk(Array.isArray(tree) ? tree : [], null, 'items')
+    // 一条都没插成功就别顶 revision，空跑不该让人以为清单变了。
+    if (added.length) {
+      refreshRequirementState(db, requirementId)
+      bumpRevision(db)
+    }
+    return { added: added.length, ids: added.map(entry => entry.id), failed }
+  })
+}
+
 export function setItemState(db, itemId, state) {
   if (!STATES.includes(state)) throw new Error('Unknown task state: ' + state)
   return inTransaction(db, () => {
@@ -241,6 +277,48 @@ export function setItemEvidence(db, itemId, evidence) {
       .run(evidence ? String(evidence) : null, now(), itemId)
     bumpRevision(db)
     return { id: itemId, evidence: evidence ? String(evidence) : null }
+  })
+}
+
+/** 批量置状态：一次事务、一次 revision；未知 id 与中间节点跳过并进 failed。 */
+export function setItemsState(db, itemIds, state) {
+  if (!STATES.includes(state)) throw new Error('Unknown task state: ' + state)
+  return inTransaction(db, () => {
+    const failed = []
+    const touched = new Set()
+    let updated = 0
+    for (const itemId of itemIds) {
+      const item = db.prepare('SELECT id, requirement_id FROM item WHERE id = ?').get(itemId)
+      if (!item) { failed.push({ id: itemId, reason: 'Unknown item' }); continue }
+      if (hasChildren(db, itemId)) {
+        failed.push({ id: itemId, reason: 'A task with subtasks cannot be toggled here' })
+        continue
+      }
+      db.prepare('UPDATE item SET state = ?, updated_at = ? WHERE id = ?').run(state, now(), itemId)
+      touched.add(item.requirement_id)
+      updated += 1
+    }
+    for (const requirementId of touched) refreshRequirementState(db, requirementId)
+    // 一条都没写就别顶 revision：空跑不该让人以为库变了。
+    if (updated > 0) bumpRevision(db)
+    return { updated, failed }
+  })
+}
+
+/** 批量写证据：同样一次事务一次 revision，中间节点允许写（证据不是派生字段）。 */
+export function setItemsEvidence(db, itemIds, evidence) {
+  return inTransaction(db, () => {
+    const failed = []
+    const text = evidence ? String(evidence) : null
+    let updated = 0
+    for (const itemId of itemIds) {
+      const item = db.prepare('SELECT id FROM item WHERE id = ?').get(itemId)
+      if (!item) { failed.push({ id: itemId, reason: 'Unknown item' }); continue }
+      db.prepare('UPDATE item SET evidence = ?, updated_at = ? WHERE id = ?').run(text, now(), itemId)
+      updated += 1
+    }
+    if (updated > 0) bumpRevision(db)
+    return { updated, failed }
   })
 }
 

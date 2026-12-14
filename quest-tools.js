@@ -1,9 +1,39 @@
 // Agent-facing quest tools. Registered only while the quest-list sub-plugin runs.
 import {
   readTree, addRequirement, addItem, setItemState, setItemEvidence, removeNode,
+  setItemsState, setItemsEvidence, addItems,
 } from './quest-store.js'
 
 const STATE_VALUES = ['open', 'running', 'awaiting', 'done']
+const BATCH_LIMIT = 200
+
+/** 显式给了 itemIds 就走批量（跳过失败项）；否则退回单条旧语义。 */
+function batchIds(args) {
+  return Array.isArray(args.itemIds) ? args.itemIds.map(id => String(id)) : null
+}
+
+function capBatch(op, ids) {
+  if (!ids.length) throw new Error(op + ' needs at least one id in itemIds')
+  if (ids.length > BATCH_LIMIT) throw new Error('itemIds accepts at most ' + BATCH_LIMIT + ' ids; split into batches')
+  return ids
+}
+
+/** 数整棵树有多少个节点，用来挡一次挂太多。 */
+function countNodes(nodes) {
+  let total = 0
+  for (const node of Array.isArray(nodes) ? nodes : []) {
+    total += 1
+    if (node && Array.isArray(node.items)) total += countNodes(node.items)
+  }
+  return total
+}
+
+function capTree(nodes) {
+  const total = countNodes(nodes)
+  if (!total) throw new Error('add_item needs at least one node in items')
+  if (total > BATCH_LIMIT) throw new Error('items accepts at most ' + BATCH_LIMIT + ' nodes; split into batches')
+  return nodes
+}
 
 const READ_SCHEMA = {
   type: 'object',
@@ -64,6 +94,23 @@ const WRITE_SCHEMA = {
     itemId: {
       type: 'string',
       description: 'Target task id, required by set_state, set_evidence and remove.',
+    },
+    itemIds: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Batch targets for set_state / set_evidence: one transaction, one revision bump. Unknown ids and intermediate nodes are skipped and reported in failed. Max 200 ids; takes precedence over itemId.',
+    },
+    items: {
+      type: 'array',
+      description: 'Tree of tasks for add_item: each node is {title, evidence?, items?: [...]}. One transaction, one revision bump; blank titles skip that branch and are reported in failed. Max 200 nodes; takes precedence over title.',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          evidence: { type: 'string' },
+          items: { type: 'array', items: { type: 'object' } },
+        },
+      },
     },
     parentId: {
       type: 'string',
@@ -317,6 +364,8 @@ export function writeQuestTool(getDb) {
     description: 'Write to the project task list. '
       + 'add_req adds a requirement, add_item adds a task under one, set_state changes a task state, '
       + 'set_evidence records the proof for a task, remove deletes a node. '
+      + 'set_state and set_evidence take itemIds to write many nodes at once. '
+      + 'add_item takes items to add a whole tree of tasks at once. '
       + 'Tasks with subtasks derive their state from the leaves and cannot be set directly.',
     parameters: WRITE_SCHEMA,
     output: { schema: WRITE_OUTPUT, render: (args, value) => [textResult(value)] },
@@ -329,15 +378,20 @@ export function writeQuestTool(getDb) {
       }
       if (op === 'add_item') {
         if (!args.requirementId) throw new Error('add_item needs a requirementId')
+        if (Array.isArray(args.items)) return { ok: true, result: addItems(db, args.requirementId, capTree(args.items)) }
         if (!args.title) throw new Error('add_item needs a title')
         return { ok: true, result: addItem(db, args.requirementId, args.title, args.evidence, args.parentId) }
       }
       if (op === 'set_state') {
-        if (!args.itemId) throw new Error('set_state needs an itemId')
         if (!STATE_VALUES.includes(args.state)) throw new Error('set_state needs a valid state')
+        const batch = batchIds(args)
+        if (batch) return { ok: true, result: setItemsState(db, capBatch(op, batch), args.state) }
+        if (!args.itemId) throw new Error('set_state needs an itemId')
         return { ok: true, result: setItemState(db, args.itemId, args.state) }
       }
       if (op === 'set_evidence') {
+        const batch = batchIds(args)
+        if (batch) return { ok: true, result: setItemsEvidence(db, capBatch(op, batch), args.evidence) }
         if (!args.itemId) throw new Error('set_evidence needs an itemId')
         return { ok: true, result: setItemEvidence(db, args.itemId, args.evidence) }
       }

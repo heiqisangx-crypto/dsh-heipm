@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import { openQuestDb, readTree } from '../quest-store.js'
+import { openQuestDb, readTree, getRevision } from '../quest-store.js'
 import { readQuestTool, writeQuestTool, registerQuestTools } from '../quest-tools.js'
 
 const dir = await mkdtemp(path.join(tmpdir(), 'quest-tools-'))
@@ -244,6 +244,111 @@ await ok('summary reports how many requirements are shown or hidden', async () =
   assert.equal(typeof lean.requirementsTotal, 'number')
   assert.equal(lean.requirementsTotal, lean.requirementsShown + lean.doneHidden)
   assert.equal(lean.requirementsShown, lean.requirements.length)
+})
+
+await ok('the write schema exposes itemIds for batch writes', () => {
+  assert.equal(write.parameters.properties.itemIds.type, 'array')
+})
+
+await ok('batch set_state writes every leaf and bumps the revision once', async () => {
+  const req = await write.execute({ op: 'add_req', title: '批量' })
+  const a = await write.execute({ op: 'add_item', requirementId: req.result.id, title: 'a' })
+  const b = await write.execute({ op: 'add_item', requirementId: req.result.id, title: 'b' })
+  const mid = await write.execute({ op: 'add_item', requirementId: req.result.id, title: '父' })
+  const child = await write.execute({ op: 'add_item', requirementId: req.result.id, title: '子', parentId: mid.result.id })
+  const before = getRevision(db)
+  const out = await write.execute({
+    op: 'set_state',
+    itemIds: [a.result.id, b.result.id, mid.result.id, 'r99-i9'],
+    state: 'done',
+  })
+  assert.equal(out.ok, true)
+  assert.equal(out.result.updated, 2, 'only the plain leaves are written')
+  assert.deepEqual(out.result.failed.map(entry => entry.id).sort(), [mid.result.id, 'r99-i9'].sort())
+  assert.ok(out.result.failed.every(entry => typeof entry.reason === 'string'), 'every skipped id carries a reason')
+  assert.equal(getRevision(db), before + 1, 'one bump for the whole batch')
+  const view = await read.execute({ mode: 'requirement', requirementId: req.result.id, includeDone: true })
+  const states = Object.fromEntries(view.requirement.items.map(item => [item.id, item.state]))
+  assert.equal(states[a.result.id], 'done')
+  assert.equal(states[b.result.id], 'done')
+  assert.equal(states[child.result.id], 'open', 'untouched leaves stay put')
+})
+
+await ok('batch set_evidence writes the same proof to many leaves', async () => {
+  const req = await write.execute({ op: 'add_req', title: '批量证据' })
+  const one = await write.execute({ op: 'add_item', requirementId: req.result.id, title: 'one' })
+  const two = await write.execute({ op: 'add_item', requirementId: req.result.id, title: 'two' })
+  const before = getRevision(db)
+  const out = await write.execute({
+    op: 'set_evidence',
+    itemIds: [one.result.id, two.result.id, 'r99-i9'],
+    evidence: '| 用户每一次回答 | 日期 | 耗时 |',
+  })
+  assert.equal(out.result.updated, 2)
+  assert.equal(out.result.failed.length, 1)
+  assert.equal(getRevision(db), before + 1, 'one bump for the whole batch')
+  const view = await read.execute({ mode: 'requirement', requirementId: req.result.id, withEvidence: true })
+  assert.ok(view.requirement.items.every(item => item.evidence.startsWith('| 用户每一次回答')))
+})
+
+await ok('batch guards: an empty list or more than 200 ids is refused', async () => {
+  await assert.rejects(() => write.execute({ op: 'set_state', itemIds: [], state: 'done' }), /at least one id/)
+  const many = Array.from({ length: 201 }, (_, index) => 'x' + index)
+  await assert.rejects(() => write.execute({ op: 'set_state', itemIds: many, state: 'done' }), /at most 200/)
+})
+
+await ok('the single itemId path still throws on an unknown id', async () => {
+  await assert.rejects(() => write.execute({ op: 'set_state', itemId: 'r99-i9', state: 'done' }), /Unknown item/)
+})
+
+await ok('add_item takes a tree of tasks in one call', async () => {
+  const req = await write.execute({ op: 'add_req', title: '批量建树' })
+  const before = getRevision(db)
+  const out = await write.execute({
+    op: 'add_item',
+    requirementId: req.result.id,
+    items: [
+      { title: '父步骤', items: [{ title: '子步骤甲' }, { title: '子步骤乙' }] },
+      { title: '兄弟步骤' },
+    ],
+  })
+  assert.equal(out.ok, true)
+  assert.equal(out.result.added, 4, 'the whole tree lands in one call')
+  assert.equal(out.result.ids.length, 4)
+  assert.deepEqual(out.result.failed, [])
+  assert.equal(getRevision(db), before + 1, 'one bump for the whole tree')
+  const tree = await read.execute({ mode: 'requirement', requirementId: req.result.id, leafOnly: false })
+  const root = tree.requirement.items
+  assert.equal(root.length, 2, 'two top-level nodes')
+  assert.equal(root[0].title, '父步骤')
+  assert.deepEqual(root[0].children.map(child => child.title), ['子步骤甲', '子步骤乙'])
+  assert.equal(root[1].title, '兄弟步骤')
+})
+
+await ok('add_item skips a blank branch and reports its path', async () => {
+  const req = await write.execute({ op: 'add_req', title: '坏枝' })
+  const before = getRevision(db)
+  const out = await write.execute({
+    op: 'add_item',
+    requirementId: req.result.id,
+    items: [{ title: '  ' }, { title: '正常步骤', items: [{ title: '带证据', evidence: 'ok' }] }],
+  })
+  assert.equal(out.result.added, 2, 'the blank node and its subtree are skipped')
+  assert.equal(out.result.failed.length, 1)
+  assert.equal(out.result.failed[0].path, 'items[0]')
+  assert.equal(getRevision(db), before + 1)
+  const tree = await read.execute({ mode: 'requirement', requirementId: req.result.id, leafOnly: false })
+  assert.equal(tree.requirement.items.length, 1, 'the blank branch left no node behind')
+})
+
+await ok('add_item guards: an empty tree or more than 200 nodes is refused', async () => {
+  const req = await write.execute({ op: 'add_req', title: '超量' })
+  await assert.rejects(() => write.execute({ op: 'add_item', requirementId: req.result.id, items: [] }), /at least one node/)
+  const many = Array.from({ length: 201 }, (_, index) => ({ title: 'n' + index }))
+  await assert.rejects(
+    () => write.execute({ op: 'add_item', requirementId: req.result.id, items: many }),
+    /at most 200/,
+  )
 })
 
 db.close()
