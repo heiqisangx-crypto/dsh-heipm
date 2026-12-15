@@ -116,11 +116,12 @@ export function createLedger(db) {
         SELECT r.seq FROM reviews r WHERE r.project=e.project AND r.unit=e.unit AND r.boundary>=e.seq
         ORDER BY r.boundary LIMIT 1)) AS reviewId
       FROM usage_event e LEFT JOIN late_feedback f ON f.event=e.seq
-      WHERE e.project=? AND e.session=? AND (? OR e.unit=?) AND e.kind IN ('read','report','skip')
+      WHERE e.project=? AND e.session=? AND (? OR e.unit=?)
+        AND (e.kind IN ('read','report','skip') OR (e.kind='hit' AND e.outcome='steps'))
       GROUP BY e.unit,e.card,e.rev,reviewId)
-      SELECT e.seq AS readSeq,v.name AS card,e.rev,e.card AS id,e.unit,e.turn AS originTurn,l.reviewId AS review FROM latest l
+      SELECT e.seq AS readSeq,e.kind AS source,v.name AS card,e.rev,e.card AS id,e.unit,e.turn AS originTurn,l.reviewId AS review FROM latest l
       JOIN usage_event e ON e.seq=l.seq JOIN versions v ON v.id=e.card AND v.rev=e.rev
-      WHERE e.kind='read' AND v.shared=1
+      WHERE e.kind IN ('read','hit') AND v.shared=1
       ORDER BY e.unit=? DESC,e.seq`).all(project,session,Number(range==='session'),unit,unit)
   }
   return {scope,bind,event,summary,task,measuredSteps,pending}

@@ -16,6 +16,10 @@ function events(db, names) {
     FROM usage_event WHERE kind='report' ORDER BY seq`).iterate()) {
     if (names.has(row.card)) output.push({card:names.get(row.card),date:row.date,result:row.result,steps:row.steps,perfect:!!row.perfect})
   }
+  for (const row of db.prepare(`SELECT card, date(created) AS date, reason
+    FROM usage_event WHERE kind='skip' ORDER BY seq`).iterate()) {
+    if (names.has(row.card)) output.push({card:names.get(row.card),date:row.date,kind:'skip',reason:row.reason})
+  }
   return output.map(event=>JSON.stringify(event)).join('\n')
 }
 

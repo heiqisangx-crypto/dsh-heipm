@@ -270,7 +270,7 @@ function loadEvents(file) {
     try {
       const event = JSON.parse(text);
       if (!event || typeof event.card !== 'string') continue;
-      if (event.kind === 'baseline' || ['success', 'fail', 'worse'].includes(event.result)) events.push(event);
+      if (event.kind === 'skip' || event.kind === 'baseline' || ['success', 'fail', 'worse'].includes(event.result)) events.push(event);
     } catch { /* 坏行直接跳过，不影响其余记录 */ }
   }
   return events;
@@ -370,7 +370,7 @@ for (const card of cards) {
   Object.assign(card, {
     eligible: 0, matched: 0, opened: 0, success: 0, fail: 0, unknown: 0,
     stepsAfter: [], scores: [], projects: new Set(), lastUsed: 0,
-    baseline: null, misses: [], failures: [],
+    baseline: null, misses: [], failures: [], skipped: 0,
   });
 }
 
@@ -475,6 +475,7 @@ for (const card of cards) {
   if (baselineEvent && Number.isFinite(Number(baselineEvent.steps))) card.baseline = { steps: Number(baselineEvent.steps), source: 'event' };
   const list = eventLog.filter(event => event.card === card.stem && event.result);
   card.eventList = list;
+  card.skipped = eventLog.filter(event => event.card === card.stem && event.kind === 'skip').length;
   card.credit = null;
   if (!list.length) { card.baselineDelta = card.baseline && card.avgSteps !== null ? card.avgSteps - card.baseline.steps : null; continue; }
   card.outcomeSource = 'events';
@@ -492,6 +493,17 @@ for (const card of cards) {
   card.baselineDelta = card.baseline && card.avgSteps !== null ? card.avgSteps - card.baseline.steps : null;
 }
 
+const skipEvents = eventLog.filter(event => event.kind === 'skip');
+const skipTotals = new Map();
+for (const event of skipEvents) {
+  const reason = String(event.reason || '（未写原因）');
+  skipTotals.set(reason, (skipTotals.get(reason) || 0) + 1);
+}
+const skipReasons = [...skipTotals].map(([reason, count]) => ({ reason, count }))
+  .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+const skipByCard = cards.filter(card => card.skipped).map(card => ({ card: card.stem, count: card.skipped }))
+  .sort((a, b) => b.count - a.count || a.card.localeCompare(b.card));
+
 const totals = {
   cards: cards.length,
   eligible: cards.reduce((s, c) => s + c.eligible, 0),
@@ -501,6 +513,7 @@ const totals = {
   fail: cards.reduce((s, c) => s + c.fail, 0),
   worse: cards.reduce((s, c) => s + (c.worse || 0), 0),
   unknown: cards.reduce((s, c) => s + c.unknown, 0),
+  skipped: skipEvents.length,
 };
 const rate = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
 const summary = {
@@ -510,12 +523,14 @@ const summary = {
   workspace: WORKSPACE,
   scanned, turns: turnsSeen, calls: callsSeen, failedFiles,
   thresholds: { staleDays: STALE_DAYS, minSteps: MIN_STEPS, penalty: PENALTY },
+  skipReasons,
+  skipByCard,
   // 成功率只算「有明确判定的」：分子分母同源（events 或启发式），避免 success/opened 跨口径算出 >100%
   totals: { ...totals, retrievalRate: rate(totals.matched, totals.eligible), openRate: rate(totals.opened, totals.matched), successRate: rate(totals.success, totals.success + totals.fail + totals.worse) },
   cards: cards.map(c => ({
     card: c.stem, title: c.title, freshnessDays: c.freshness, stale: c.stale,
     eligible: c.eligible, matched: c.matched, opened: c.opened, success: c.success, fail: c.fail, worse: c.worse || 0,
-    credit: c.credit, outcomeSource: c.outcomeSource || 'heuristic', events: c.eventList ? c.eventList.length : 0,
+    credit: c.credit, outcomeSource: c.outcomeSource || 'heuristic', events: c.eventList ? c.eventList.length : 0, skipped: c.skipped || 0,
     unknown: c.unknown,
     openRate: c.openRate === null ? null : Math.round(c.openRate * 1000) / 10,
     successRate: c.successRate === null ? null : Math.round(c.successRate * 1000) / 10,
@@ -560,6 +575,11 @@ function renderMarkdown() {
   lines.push('');
   lines.push('可命中 ' + totals.eligible + ' → 找到 ' + totals.matched + ' → 打开 ' + totals.opened + ' ｜ 成功 ' + totals.success + ' / 失败 ' + totals.fail + ' / 变差 ' + totals.worse + ' / 未知 ' + totals.unknown);
   lines.push('');
+  if (skipReasons.length) {
+    lines.push('**skip 原因** ' + skipEvents.length + ' 次：' + skipReasons.slice(0, 8).map(row => mdCell(row.reason) + ' ×' + row.count).join(' ｜ '));
+    lines.push('**被跳过最多的卡** ' + skipByCard.slice(0, 8).map(row => mdCell(row.card) + ' ×' + row.count).join(' ｜ '));
+    lines.push('');
+  }
 
   if (rows.length) {
     lines.push('| 卡 | 新鲜 | 可命中 | 找到 | 打开 | 成功 | 失败 | 未知 | 均步 | 积分 | 基线 |');
@@ -617,6 +637,10 @@ console.log('会话根 ' + (sessionsRoot || '未找到') + ' ｜ 扫 ' + scanned
 console.log('阈值 ' + STALE_DAYS + ' 天过期 ｜ 积分 成功 +' + CREDIT.success + ' / 更快 +' + CREDIT.faster + ' / 完美 +' + CREDIT.perfect + ' / 失败 ' + CREDIT.fail + ' / 变差 ' + CREDIT.worse);
 console.log('');
 console.log('汇总 检索命中 ' + (summary.totals.retrievalRate ?? '-') + '% ｜ 打开 ' + (summary.totals.openRate ?? '-') + '% ｜ 成功 ' + (summary.totals.successRate ?? '-') + '%  （可命中 ' + totals.eligible + ' / 找到 ' + totals.matched + ' / 打开 ' + totals.opened + ' / 成功 ' + totals.success + ' / 失败 ' + totals.fail + ' / 变差 ' + totals.worse + ' / 未知 ' + totals.unknown + '）');
+if (skipReasons.length) {
+  console.log('skip 原因 ' + skipEvents.length + ' 次：' + skipReasons.slice(0, 8).map(row => row.reason + ' ×' + row.count).join(' ｜ '));
+  console.log('被跳过最多的卡：' + skipByCard.slice(0, 8).map(row => row.card + ' ×' + row.count).join(' ｜ '));
+}
 console.log('');
 console.log(pad('卡', 30) + pad('新鲜', 7) + pad('可命中', 8) + pad('找到', 6) + pad('打开', 6) + pad('成功', 6) + pad('失败', 6) + pad('未知', 6) + pad('均步', 7) + pad('积分', 6) + '基线');
 const rows = [...cards].filter(c => c.eligible || c.opened).sort((a, b) => (b.opened - a.opened) || (b.eligible - a.eligible) || a.name.localeCompare(b.name));

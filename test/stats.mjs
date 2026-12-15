@@ -157,7 +157,28 @@ try {
 } catch (error) { emptyExit = error.status; }
 ok('a card dir without anchors is refused', emptyExit === 2, String(emptyExit));
 
-for (const dir of [fixture.root, negative.root, baseFixture.root, empty]) { try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
+const skipFixture = makeFixture();
+const skipFile = join(skipFixture.proc, '_stats', 'events.jsonl');
+mkdirSync(dirname(skipFile), { recursive: true });
+appendFileSync(skipFile, [
+  JSON.stringify({ kind: 'skip', card: '工具-asar解不开', reason: '不适用本轮任务' }),
+  JSON.stringify({ kind: 'skip', card: '工具-asar解不开', reason: '不适用本轮任务' }),
+  JSON.stringify({ kind: 'skip', card: '工具-wsl2访问不到', reason: '缺少工具' }),
+].join('\n') + '\n');
+const skipReport = run(skipFixture);
+ok('skip reasons are grouped', JSON.stringify(skipReport.skipReasons) === JSON.stringify([
+  { reason: '不适用本轮任务', count: 2 }, { reason: '缺少工具', count: 1 },
+]), JSON.stringify(skipReport.skipReasons));
+ok('skip counts are grouped by card', JSON.stringify(skipReport.skipByCard) === JSON.stringify([
+  { card: '工具-asar解不开', count: 2 }, { card: '工具-wsl2访问不到', count: 1 },
+]), JSON.stringify(skipReport.skipByCard));
+ok('a skip is not counted as a report event', skipReport.cards.every(card => card.events === 0), JSON.stringify(skipReport.cards.map(card => card.events)));
+const skipMd = execFileSync(process.execPath, [SCRIPT, '--procedures', skipFixture.proc, '--sessions', skipFixture.sessions, '--md'], { encoding: 'utf8', env: { ...process.env, DSH_HOME: '', DSH_SESSIONS: '' } });
+ok('markdown shows the skip reasons', skipMd.includes('skip 原因') && skipMd.includes('不适用本轮任务'), skipMd.slice(-400));
+const skipText = execFileSync(process.execPath, [SCRIPT, '--procedures', skipFixture.proc, '--sessions', skipFixture.sessions], { encoding: 'utf8', env: { ...process.env, DSH_HOME: '', DSH_SESSIONS: '' } });
+ok('plain text shows the skip reasons', skipText.includes('不适用本轮任务') && skipText.includes('缺少工具'), skipText.slice(-400));
+
+for (const dir of [fixture.root, negative.root, baseFixture.root, empty, skipFixture.root]) { try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
 
 console.log('');
 if (failed) { console.log('stats: ' + failed + ' failed / ' + passed + ' passed'); process.exit(1); }

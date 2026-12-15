@@ -8,6 +8,7 @@ export function observationSummary(db, project) {
     count(*) FILTER (WHERE kind='report') adopted,
     count(*) FILTER (WHERE kind='report' AND outcome='success') successes,
     count(*) FILTER (WHERE kind='report' AND outcome='fail') failures,
+    count(*) FILTER (WHERE kind='skip') skips,
     count(*) FILTER (WHERE kind='retry') retries,
     count(*) FILTER (WHERE kind='error') errors_observed,
     count(*) FILTER (WHERE kind='correction') corrections
@@ -21,5 +22,10 @@ export function observationSummary(db, project) {
     FROM session_metrics m
     WHERE m.session IN (SELECT DISTINCT session FROM usage_event WHERE project=?)
     GROUP BY m.provider,m.model ORDER BY calls DESC`).all(project) : []
-  return { project, usage, byModel }
+  const skipReasons = db.prepare(`SELECT reason,count(*) AS count FROM usage_event
+    WHERE project=? AND kind='skip' GROUP BY reason ORDER BY count DESC,reason`).all(project)
+  const skipByCard = db.prepare(`SELECT e.card AS id,max(v.name) AS card,count(*) AS count
+    FROM usage_event e LEFT JOIN versions v ON v.id=e.card AND v.rev=e.rev
+    WHERE e.project=? AND e.kind='skip' GROUP BY e.card ORDER BY count DESC,card`).all(project)
+  return { project, usage, byModel, skipReasons, skipByCard }
 }

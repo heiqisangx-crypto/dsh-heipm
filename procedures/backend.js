@@ -50,6 +50,7 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
       if (!origin && reads.some(r=>r.review || r.unit!==ledger.scope(project,String(exec.agent.id)).unit)) {
         throw new Error('跨单元或验收后补报请传 pending 返回的 readSeq')
       }
+      if (result==='skip' && origin.source!=='read') throw new Error('skip 前先用 proc_card read 核对正文，再传最新 readSeq')
       if (result==='skip') {
         if (!ledger.event(project,exec,'skip',{...origin,outcome:'skip',reason},origin.unit)) throw new Error('未写入，请重查 pending')
         acceptance.supplement(origin)

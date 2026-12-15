@@ -290,6 +290,7 @@ const REPORT_OUTPUT = {
     ok: { type: 'boolean' },
     pending: { type: 'array', items: { type: 'object', properties: {
       card: { type: 'string' }, rev: { type: 'integer' }, readSeq: { type: 'integer' },
+      source: { type: 'string', enum: ['hit', 'read'], description: 'hit=steps 命中未读；read=已读待确认' },
       unit: { type:'string' }, originTurn: { type:'integer' },
     } } },
     card: { type: 'string' },
@@ -308,7 +309,7 @@ export function registerReportTool(ctx, backend) {
   const feedback = backend?.ledger?.pending
   const tool = {
     name: 'proc_report',
-    description: feedback ? '交付前用 result=pending 查已读未确认卡；按返回的 card、readSeq 逐张确认。未采用用 skip 并写清原因，实际采用报 success/fail/worse，失败说明 reason。'
+    description: feedback ? '交付前用 result=pending 查命中或已读仍未确认的适用卡；按返回的 card、readSeq 逐张确认。steps 命中可直接报 success/fail；skip 须先 proc_card read 正文并写清原因。'
       : 'Record how a procedure card worked out: success / fail / worse. '
       + 'Call it whenever you followed a card, and ALWAYS when the card did not work — '
       + 'reports feed the suspect flag so the next agent does not copy a broken card.',
@@ -316,7 +317,7 @@ export function registerReportTool(ctx, backend) {
       ...REPORT_SCHEMA, required:['result'], properties:{...REPORT_SCHEMA.properties,
         result:{type:'string',enum:[...REPORT_RESULTS,'pending','skip']},
         scope:{type:'string',enum:['session','unit'],description:'pending 默认查本项目当前会话，unit 只查当前工作单元'},
-        readSeq:{type:'integer',description:'核对时传 pending 返回的阅读序号，skip 必填'},
+        readSeq:{type:'integer',description:'核对时传 pending 返回的 readSeq；skip 必填，且须是 proc_card read 产生的序号'},
       },
     } : REPORT_SCHEMA,
     output: { schema: REPORT_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
@@ -326,7 +327,7 @@ export function registerReportTool(ctx, backend) {
       const project = reportDir(ctx, exec, args.projectPath)
       if (feedback && result==='pending') {
         const pending = feedback(project,exec,args.scope ?? 'session').map(({id,...row})=>row)
-        return {ok:true,pending,hint:pending.length ? '按原工作单元和阅读轮次核对，传 readSeq。未采用报 skip 并写清原因；结果未定保留待确认。' : '所查范围无待确认阅读。'}
+        return {ok:true,pending,hint:pending.length ? '按原工作单元逐张核对，传 readSeq。steps 命中可直接报 success/fail；skip 须先读正文并写原因；结果未定保留待确认。' : '所查范围无待确认的适用卡。'}
       }
       if (!card) throw new Error('proc_report 需要 card（卡名，不带 .md）')
       if (feedback && result==='skip') {

@@ -97,6 +97,9 @@ try {
   const skipped = await backend.report({card:'a',result:'skip',project:process.cwd(),reason:'不适用于本轮任务',readSeq},{agent:{id:'skip-session'},callId:'skip-a'})
   assert.equal(skipped.result,'skip')
   assert.equal(db.prepare("SELECT reason FROM usage_event WHERE session='skip-session' AND kind='skip'").get().reason,'不适用于本轮任务')
+  let skipExport = ''
+  await backend.command('proc-stats','A',[],dir=>{ skipExport = readFileSync(join(dir,'_stats','events.jsonl'),'utf8') })
+  assert.match(skipExport,/"kind":"skip".*不适用于本轮任务/,'skip reason must be exported for proc-stats')
   const item = backend.inventory().items.find(r=>r.slug==='new')
   assert.equal(item.version,2)
   assert.equal(item.content,update.body)

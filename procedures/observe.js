@@ -31,7 +31,7 @@ export function observeUsage(ctx, backend) {
       ledger.event(project,exec,'find',{outcome:result.value.total ? 'match' : 'miss'})
       for (const hit of result.value.cards) {
         const card = backend.lookup(hit.card)
-        if (card) ledger.event(project,exec,'hit',card)
+        if (card) ledger.event(project,exec,'hit',{...card, outcome:hit.mode})
       }
     } else if (exec.name==='proc_card' && !result.isError && args.op==='read') {
       ledger.event(project,exec,'read',result.value)
