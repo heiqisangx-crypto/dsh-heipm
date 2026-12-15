@@ -38,6 +38,7 @@ assert.match(section.text,/\| 检索词 \| 命中 \|/, 'retrieval gets its own m
 assert.ok(section.text.includes('| proc_find("<本轮短 tag>") | N 张 |'), 'retrieval table has one proc_find row')
 assert.match(section.text,/每次 proc_find 一行/)
 assert.ok(!section.text.includes('**经验卡** · 检索：'), 'retrieval must not stay on the one-line header')
+assert.match(section.text,/缺基线就把本次步数记为「首发步数」/)
 assert.match(section.text,/统计与结算块给用户看/)
 for (const phrase of ['proc_find','proc_report','proc_inbox_add','procedures-writing','没有例外','短 tag','经验卡','明确验收']) {
   assert.ok(section.text.includes(phrase), `missing phrase: ${phrase}`)
@@ -293,6 +294,13 @@ assert.deepEqual(fasterSteps.baselineUpdated, { from: 5, to: 3 }, 'a faster succ
 assert.ok(fasterSteps.hint.includes('首发步数'), 'the auto-update is reported back to the caller')
 assert.ok(readFileSync(path.join(tempCards, '工具-基线.md'), 'utf8').includes('**首发步数**：3'),
   'the card file is rewritten in place, without asking the agent')
+
+await writeFile(path.join(tempCards, '工具-无基线.md'), '# 工具-无基线\n\n## 流程\n- run\n')
+const seeded = await reportTool.execute({ card: '工具-无基线', result: 'success', steps: 4, projectPath: tempProject }, {})
+assert.deepEqual(seeded.baselineUpdated, { from: null, to: 4 }, 'a missing baseline is seeded from a successful report')
+assert.ok(seeded.hint.includes('首发步数'), 'the seeded baseline is reported back to the caller')
+assert.ok(readFileSync(path.join(tempCards, '工具-无基线.md'), 'utf8').includes('**首发步数**：4'),
+  'the missing baseline line is written into the card')
 
 // ---- proc_find：只回卡名 + 触发 + 锚点 ----
 const found = []

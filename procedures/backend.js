@@ -64,7 +64,7 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
       const actual = steps == null ? ledger.measuredSteps(project,exec,row,origin?.unit,origin?.readSeq) : Number.isFinite(Number(steps)) ? Number(steps) : null
       const delta = actual == null || baseline == null ? null : actual - baseline
       let baselineUpdated = null
-      if (result==='success' && Number.isSafeInteger(actual) && actual>0 && actual<baseline) {
+      if (result==='success' && Number.isSafeInteger(actual) && actual>0 && (baseline===null || actual<baseline)) {
         const card = readStructure(db, row)
         card.meta['首发步数'] = String(actual)
         insertVersion(db,{...row,body:renderCardMarkdown(card),reviewed:true})

@@ -363,13 +363,18 @@ export function registerReportTool(ctx, backend) {
         reason,
         note: '',
       })
-      /* 成功且比基线快：直接把卡里的首发步数改掉，不指望 agent 回头动手。 */
+      /* 成功且更快或还没基线：直接把卡里的首发步数写掉，不指望 agent 回头动手。 */
       let baselineUpdated = null
-      if (result === 'success' && baseline !== null && actual !== null && actual > 0 && actual < baseline) {
+      if (result === 'success' && actual !== null && actual > 0 && (baseline === null || actual < baseline)) {
         try {
           const cardFile = path.join(dir, card + '.md')
           const before = readFileSync(cardFile, 'utf8')
-          const after = before.replace(/^(>\s*\*\*首发步数\*\*[:：]\s*)\d+/m, '$1' + actual)
+          const line = /^>\s*\*\*首发步数\*\*[:：].*$/m
+          const after = baseline !== null
+            ? before.replace(/^(>\s*\*\*首发步数\*\*[:：]\s*)\d+/m, '$1' + actual)
+            : line.test(before)
+              ? before.replace(line, '> **首发步数**：' + actual)
+              : before.replace(/^(#\s[^\r\n]*(?:\r?\n|$))/, match => match + '\n> **首发步数**：' + actual + '\n')
           if (after !== before) {
             writeFileSync(cardFile, after, 'utf8')
             baselineUpdated = { from: baseline, to: actual }
@@ -391,7 +396,9 @@ export function registerReportTool(ctx, backend) {
       }
       if (baselineUpdated) {
         hint = (hint ? hint + ' ' : '')
-          + '已把卡里「首发步数」从 ' + baselineUpdated.from + ' 改成 ' + baselineUpdated.to + '（这次更快），不用你再动手。'
+          + (baselineUpdated.from === null
+            ? '已把本次步数 ' + baselineUpdated.to + ' 记为「首发步数」，不用你再动手。'
+            : '已把卡里「首发步数」从 ' + baselineUpdated.from + ' 改成 ' + baselineUpdated.to + '（这次更快），不用你再动手。')
       }
       /* 输出 schema 是严格类型：null 会被宿主判成 invalid output，没值就别带字段。 */
       const out = { ok: true, card, result, health, hint }

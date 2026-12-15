@@ -88,12 +88,14 @@ export function createLedger(db) {
     const session = String(exec?.agent?.id ?? '')
     if (!session) return null
     const unit = originUnit ?? scope(project,session).unit
-    // Anchor to the outstanding read, not the later feedback turn.
+    // Anchor to the outstanding hit/read, not the later feedback turn.
     const anchor = db.prepare(`SELECT seq,turn,kind FROM usage_event
       WHERE project=? AND session=? AND unit=? AND card=? AND rev=?
-        AND (? IS NULL OR seq=?) AND kind IN ('read','report','skip') ORDER BY seq DESC LIMIT 1`)
+        AND (? IS NULL OR seq=?)
+        AND (kind IN ('read','report','skip') OR (kind='hit' AND outcome='steps'))
+      ORDER BY seq DESC LIMIT 1`)
       .get(project,session,unit,row.id,row.rev,reading ?? null,reading ?? null)
-    if (anchor?.kind!=='read') return null
+    if (anchor?.kind!=='read' && anchor?.kind!=='hit') return null
     const events = db.prepare(`SELECT seq,unit,kind,card,rev FROM usage_event
       WHERE project=? AND session=? AND turn=? AND seq NOT IN (SELECT event FROM late_feedback)
         AND seq>coalesce((SELECT max(boundary) FROM reviews WHERE project=? AND unit=? AND boundary<?),0)
@@ -104,7 +106,9 @@ export function createLedger(db) {
     const end = events.findIndex(e=>e.seq>anchor.seq && boundary(e))
     const window = events.slice(start,end<0 ? undefined : end)
     const reads = window.filter(r=>r.kind==='read')
-    if (!reads.length || reads.some(r=>r.card!==row.id || r.rev!==row.rev)) return null
+    if (reads.some(r=>r.card!==row.id || r.rev!==row.rev)) return null
+    if (anchor.kind==='hit') return window.filter(r=>r.seq>anchor.seq && r.kind==='step').length || null
+    if (!reads.length) return null
     return window.slice(window.indexOf(reads[0])+1).filter(r=>r.kind==='step').length || null
   }
   function pending(project,exec,range='unit') {

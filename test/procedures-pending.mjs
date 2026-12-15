@@ -154,4 +154,58 @@ function setup() {
   } finally { s.db.close() }
 }
 
+// steps 命中锚点也能自动计步；缺首发步数时，成功上报把本次步数记成首发步数。
+{
+  const s = setup()
+  try {
+    s.hit('h1', 'steps-card', 'steps')
+    s.backend.ledger.event(s.project, { agent: s.agent, callId: 'step-1' }, 'step', { outcome: 'ok' })
+    s.backend.ledger.event(s.project, { agent: s.agent, callId: 'step-2' }, 'step', { outcome: 'ok' })
+    const hitPending = s.pending()[0]
+    const reply = s.backend.report(
+      { project: s.project, card: 'steps-card', result: 'success', readSeq: hitPending.readSeq },
+      { agent: s.agent, callId: 'report-steps' },
+    )
+    assert.equal(reply.actual, 2, 'a steps hit anchors automatic step measurement')
+    assert.deepEqual(reply.baselineUpdated, { from: null, to: 2 }, 'a missing baseline is seeded from this run')
+    assert.equal(s.backend.fields('steps-card').card.meta['首发步数'], '2')
+    assert.equal(s.backend.lookup('steps-card').rev, 2)
+    assert.equal(s.pending().length, 0)
+  } finally { s.db.close() }
+}
+
+// 失败不上报步数基线的首次值；缺基线只由成功上报补记。
+{
+  const s = setup()
+  try {
+    s.hit('h1', 'steps-card', 'steps')
+    s.backend.ledger.event(s.project, { agent: s.agent, callId: 'step-1' }, 'step', { outcome: 'ok' })
+    const hitPending = s.pending()[0]
+    s.backend.report(
+      { project: s.project, card: 'steps-card', result: 'fail', reason: '缺步骤', readSeq: hitPending.readSeq },
+      { agent: s.agent, callId: 'fail-steps' },
+    )
+    assert.equal(s.backend.fields('steps-card').card.meta['首发步数'], undefined)
+    assert.equal(s.backend.lookup('steps-card').rev, 1)
+    assert.equal(s.pending().length, 0)
+  } finally { s.db.close() }
+}
+
+// 同一窗口又读了别的卡：步数归属不明，不强行按 hit 自动计步。
+{
+  const s = setup()
+  try {
+    s.hit('h1', 'steps-card', 'steps')
+    s.read('other-read', 'other-card')
+    s.backend.ledger.event(s.project, { agent: s.agent, callId: 'step-1' }, 'step', { outcome: 'ok' })
+    const hitPending = s.pending().find(row => row.card === 'steps-card')
+    const reply = s.backend.report(
+      { project: s.project, card: 'steps-card', result: 'success', readSeq: hitPending.readSeq },
+      { agent: s.agent, callId: 'report-mixed' },
+    )
+    assert.equal(reply.actual, null, 'mixed reads in the window mean the steps cannot be attributed')
+    assert.equal(reply.baselineUpdated, null)
+  } finally { s.db.close() }
+}
+
 console.log('procedures pending: OK')
