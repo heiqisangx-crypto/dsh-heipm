@@ -1,4 +1,5 @@
-import { parseCardMarkdown, searchableText } from './model.js'
+import { parseCardMarkdown, restoreScope, searchableText } from './model.js'
+import { deriveApplicability } from './applicability.js'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tags(
@@ -107,6 +108,8 @@ export function purgeCardRows(db, cardId) {
 export function readStructure(db, { id, rev }) {
   const rows = db.prepare('SELECT key, value FROM version_meta WHERE card_id=? AND rev=?').all(id, rev)
   const meta = Object.fromEntries(rows.map(row => [row.key, row.value]))
+  const body = db.prepare('SELECT body FROM versions WHERE id=? AND rev=?').get(id, rev)?.body
+  if (body) restoreScope(meta, body)
   const tags = db.prepare(`SELECT t.name, t.kind FROM card_tags ct JOIN tags t ON t.id = ct.tag_id
     WHERE ct.card_id=? ORDER BY ct.ord`).all(id)
   const steps = db.prepare('SELECT kind, text, body FROM version_steps WHERE card_id=? AND rev=? ORDER BY ord').all(id, rev)
@@ -117,6 +120,7 @@ export function readStructure(db, { id, rev }) {
     title: meta['标题'] ?? '',
     summary: meta['适用范围'] ?? '',
     meta,
+    applicability: deriveApplicability(meta, body),
     triggers: tags.filter(tag => tag.kind === 'trigger').map(tag => tag.name),
     anchors: tags.filter(tag => tag.kind === 'anchor').map(tag => tag.name),
     steps: steps.map(row => ({ kind: row.kind, text: row.text, body: row.body ? row.body.split('\n') : [] })),

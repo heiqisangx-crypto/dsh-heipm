@@ -12,6 +12,50 @@ const clean = value => String(value ?? '').replace(/\r\n/g, '\n').trimEnd()
 const splitTags = value => String(value ?? '')
   .split(/\s*[/、,，]\s*/).map(item => item.trim()).filter(Boolean)
 
+export function restoreScope(meta, text) {
+  const values = new Set()
+  const conflict = 'Scope冲突（待复核）'
+  const fenced = new Set()
+  let header = true, fence = ''
+  const lines = clean(text).split('\n')
+  for (const [i, raw] of lines.entries()) {
+    const line = raw.trim()
+    if (fence) {
+      const field = META_LINE.exec(line)
+      if (field?.[1].trim().toLowerCase() === 'scope') fenced.add(field[2].trim())
+      if (line.startsWith(fence) && !line.replaceAll(fence[0], '')) fence = ''
+      continue
+    }
+    fence = line.match(/^(`{3,}|~{3,})/)?.[0] ?? ''
+    if (HEADING.test(line)) header = false
+    const plain = /^Scope\s*[:：]\s*(.+)$/i.exec(line)?.[1]
+    if (!header) {
+      // Legacy evidence footer: preserve it without granting project scope.
+      if (i === lines.length - 3 && /^project:\S+$/.test(plain) && !lines[i+1].trim() && /^证据[:：]/.test(lines[i+2])) {
+        meta['Scope尾注（待复核）'] = plain
+      }
+      continue
+    }
+    const field = META_LINE.exec(line)
+    const value = plain ?? (field?.[1].trim().toLowerCase() === 'scope' ? field[2].trim() : '')
+    if (value) values.add(value)
+  }
+  for (const key of Object.keys(meta).filter(key => key.toLowerCase() === 'scope')) {
+    const value = meta[key].trim()
+    if (value && !fenced.has(value)) values.add(value)
+    delete meta[key]
+  }
+  if (values.size > 1 || meta[conflict]) {
+    if (meta[conflict]) {
+      let previous
+      try { previous = JSON.parse(meta[conflict]) } catch { /* free text */ }
+      if (Array.isArray(previous)) previous.forEach(value => values.add(value))
+      else values.add(meta[conflict])
+    }
+    meta[conflict] = JSON.stringify([...values])
+  } else if (values.size) meta.Scope = [...values][0]
+}
+
 export function parseCardMarkdown(text) {
   const lines = clean(text).split('\n')
   const card = { title: '', summary: '', meta: {}, triggers: [], anchors: [], steps: [], checks: [], antipatterns: [], notes: [], preamble: {}, extra: [] }
@@ -29,7 +73,7 @@ export function parseCardMarkdown(text) {
       const title = /^#\s+(.+)$/.exec(line)
       if (title) { card.title = title[1].trim(); continue }
       const meta = META_LINE.exec(line)
-      if (meta) card.meta[meta[1].trim()] = meta[2].trim()
+      if (meta && meta[1].trim().toLowerCase() !== 'scope') card.meta[meta[1].trim()] = meta[2].trim()
       continue
     }
     if (section === 'extra') { card.extra.at(-1).lines.push(line); continue }
@@ -57,6 +101,7 @@ export function parseCardMarkdown(text) {
       card.preamble[section] = (card.preamble[section] ? card.preamble[section] + '\n' : '') + line.trimEnd()
     } else card.notes.push(line.trim())
   }
+  restoreScope(card.meta, text)
   card.triggers = splitTags(card.meta['触发'])
   card.anchors = splitTags(card.meta['锚点'])
   card.summary = card.meta['适用范围'] || ''

@@ -1,6 +1,7 @@
 # 任务清单
 
-- **位置** 存在项目下的 `.dsh/dsh-heipm/quest.db`（SQLite），**不要读写任何 Markdown 清单文件**；细节见 skill `quest-list`。
+- **存储** 项目需求和开发任务统一通过 `quest_read`、`quest_write` 管理，存储在项目下的 `.dsh/dsh-heipm/quest.db`（SQLite）；细节见 skill `quest-list`。
+- **范围** 禁止读写旧版 Markdown 任务清单。独立的 Bug 登记表（`buglist.md`）不受此限制，可正常读写和维护。
 - **两个工具** `quest_read` 读需求树，`quest_write` 写（op：add_req / add_item / set_state / set_evidence；remove 归面板）。
 - **先读再写** 写之前先 `quest_read`，id 只有读出来才知道。
 - **按需读取** `quest_read()` 默认 `mode=summary`，只回**未完成**需求概况；一次看全项目还剩哪些活用 `mode='pending'`（扁平叶子、带 `req` 归属，**别自己逐个读再拍平**）；看单条用 `mode='requirement'` + `requirementId`（默认只回未完成叶子，每页 60 上限 100，按 `page.nextOffset` 翻页）；任一处要含已完成就传 `includeDone: true`；`mode='full'` 会吐十万字符，没明确需要别用。

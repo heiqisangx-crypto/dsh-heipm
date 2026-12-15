@@ -1,5 +1,5 @@
-// Host data-layer test: template scaffolding is idempotent, and the card
-// inventory classifies index/template/inbox files while shipping their content.
+// Host data-layer test: the card inventory lists legacy Markdown cards while
+// shipping their content, and migrating them into the plugin folder is safe.
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -60,24 +60,12 @@ try {
   const before = await __test.collect(ctx, null)
   const scope = before.projects[0]
   check('procedures start disabled', before.proceduresEnabled === false)
-  check('inventory has three templates', scope.inventory.procedures.templates.length === 3)
-  check('templates start missing', scope.inventory.procedures.missing.length === 3,
-    JSON.stringify(scope.inventory.procedures.missing))
+  check('inventory no longer lists templates', scope.inventory.procedures.templates === undefined)
   check('inventory does not ship tools', scope.inventory.procedures.tools === undefined)
   check('no procedures yet', scope.inventory.procedures.items.length === 0)
   check('inventory no longer ships docs', scope.inventory.docs === undefined)
 
-  const first = await __test.scaffold(ctx, { projectPath: workspace, files: ['card-template.md', 'CLASSIFY.md'] })
-  check('scaffold creates two files', first.created.length === 2, JSON.stringify(first))
-  check('templates land under .dsh/dsh-heipm/procedures',
-    (await readdir(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures'))).includes('card-template.md'))
-  check('project root is not polluted',
-    !(await readdir(workspace)).includes('procedures'))
-
-  const second = await __test.scaffold(ctx, { projectPath: workspace })
-  check('second run fills the remaining template', second.created.length === 1,
-    JSON.stringify(second.created.map(entry => entry.name)))
-  check('existing files are skipped', second.skipped.length === 2, JSON.stringify(second.skipped))
+  await mkdir(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures'), { recursive: true })
   let toolsCopied = true
   try {
     toolsCopied = (await readdir(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures', 'tools'))).length > 0
@@ -86,14 +74,6 @@ try {
   }
   check('tools are not copied into the project', toolsCopied === false)
 
-  let toolRejected = false
-  try {
-    await __test.scaffold(ctx, { projectPath: workspace, files: ['procedures-audit.mjs'] })
-  } catch (error) {
-    toolRejected = error && error.statusCode === 400
-  }
-  check('tools are not scaffoldable', toolRejected)
-
   await writeFile(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures', '工具-示例.md'), '# 示例\n\n正文 **粗体**\n', 'utf8')
   proceduresMarker = { section: 'heipm:procedures' }
   const after = await __test.collect(ctx, null)
@@ -101,16 +81,13 @@ try {
   const procedures = after.projects[0].inventory.procedures
   const byName = Object.fromEntries(procedures.items.map(item => [item.name, item]))
   check('card role', byName['工具-示例.md'] && byName['工具-示例.md'].role === 'card')
-  check('index role', byName['INDEX.template.md'] && byName['INDEX.template.md'].role === 'index')
-  check('template role', byName['card-template.md'] && byName['card-template.md'].role === 'template')
-  check('classify role', byName['CLASSIFY.md'] && byName['CLASSIFY.md'].role === 'classify')
   check('card content is shipped', byName['工具-示例.md'].content.includes('粗体'))
-  check('nothing missing after scaffold', procedures.missing.length === 0,
-    JSON.stringify(procedures.missing))
+  check('inventory carries no template lists', procedures.missing === undefined && procedures.templates === undefined)
 
   await mkdir(path.join(workspace, 'procedures'), { recursive: true })
+  await writeFile(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures', '工具-冲突.md'), '# 已有\n', 'utf8')
   await writeFile(path.join(workspace, 'procedures', '工具-老卡.md'), '# 老卡\n', 'utf8')
-  await writeFile(path.join(workspace, 'procedures', 'INDEX.template.md'), '# 老索引\n', 'utf8')
+  await writeFile(path.join(workspace, 'procedures', '工具-冲突.md'), '# 老冲突\n', 'utf8')
   const legacyView = await __test.collect(ctx, null)
   const legacyProcedures = legacyView.projects[0].inventory.procedures
   const legacyByName = Object.fromEntries(legacyProcedures.items.map(item => [item.name, item]))
@@ -127,23 +104,15 @@ try {
   check('migration moves the legacy card', migrated.moved.some(entry => entry.name === '工具-老卡.md'),
     JSON.stringify(migrated))
   check('migration does not overwrite an existing name',
-    migrated.conflicts.some(entry => entry.name === 'INDEX.template.md'), JSON.stringify(migrated.conflicts))
+    migrated.conflicts.some(entry => entry.name === '工具-冲突.md'), JSON.stringify(migrated.conflicts))
   check('migrated card lands under .dsh/dsh-heipm/procedures',
     (await readdir(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures'))).includes('工具-老卡.md'))
   check('migration removes the legacy copy',
     !(await readdir(path.join(workspace, 'procedures'))).includes('工具-老卡.md'))
   check('conflicting legacy file stays put',
-    (await readdir(path.join(workspace, 'procedures'))).includes('INDEX.template.md'))
+    (await readdir(path.join(workspace, 'procedures'))).includes('工具-冲突.md'))
   check('migrated content is preserved',
     (await readFile(path.join(workspace, '.dsh', 'dsh-heipm', 'procedures', '工具-老卡.md'), 'utf8')).includes('老卡'))
-
-  let rejected = false
-  try {
-    await __test.scaffold(ctx, { projectPath: path.join(workspace, '..', 'nope'), files: ['card-template.md'] })
-  } catch (error) {
-    rejected = error && error.statusCode === 400
-  }
-  check('unknown project is rejected', rejected)
 
   // 任务清单建在 SQLite 里：运行时不再解析 Markdown，这里直接照迁移脚本的做法建库。
   const questFile = path.join(workspace, '.dsh', 'dsh-heipm', '任务清单.md')
@@ -340,61 +309,6 @@ try {
     numbered.items[0].children.length === 1, JSON.stringify(numbered.items[0].children.length))
   check('numbered requirement keeps its own subtask',
     numbered.items[1].children.length === 1, JSON.stringify(numbered.items[1].children.length))
-  const freshTemplates = (await __test.collect(ctx, null)).projects[0].inventory.procedures.templates
-  check('scaffolded templates report in sync', freshTemplates.every(entry => entry.inSync === true),
-    JSON.stringify(freshTemplates.map(entry => [entry.name, entry.inSync])))
-
-  const proceduresRoot = path.join(workspace, '.dsh', 'dsh-heipm', 'procedures')
-  const cardPath = path.join(proceduresRoot, 'card-template.md')
-  const cardSource = await readFile(cardPath, 'utf8')
-  await writeFile(cardPath, cardSource.replace(/\n/g, '\r\n'), 'utf8')
-  const crlfTemplates = (await __test.collect(ctx, null)).projects[0].inventory.procedures.templates
-  check('line endings are ignored when comparing',
-    crlfTemplates.every(entry => entry.inSync === true),
-    JSON.stringify(crlfTemplates.map(entry => [entry.name, entry.inSync])))
-
-  const classifyPath = path.join(proceduresRoot, 'CLASSIFY.md')
-  await writeFile(classifyPath, (await readFile(classifyPath, 'utf8')) + '\nextra line\n', 'utf8')
-  const driftMap = Object.fromEntries(
-    (await __test.collect(ctx, null)).projects[0].inventory.procedures.templates
-      .map(entry => [entry.name, entry.inSync]))
-  check('a local edit is reported out of date', driftMap['CLASSIFY.md'] === false, JSON.stringify(driftMap))
-  check('untouched templates stay in sync', driftMap['card-template.md'] === true, JSON.stringify(driftMap))
-
-  const synced = await __test.syncTemplates(ctx, { projectPath: workspace, files: ['CLASSIFY.md'] })
-  check('sync updates the drifted template', synced.updated.length === 1, JSON.stringify(synced))
-  check('sync restores the plugin content',
-    (await readFile(classifyPath, 'utf8')) === await readFile(new URL('../templates/CLASSIFY.md', import.meta.url), 'utf8'))
-  check('sync reports the template as in sync afterwards',
-    (await __test.collect(ctx, null)).projects[0].inventory.procedures.templates
-      .find(entry => entry.name === 'CLASSIFY.md').inSync === true)
-  check('sync is a no-op when already current',
-    (await __test.syncTemplates(ctx, { projectPath: workspace, files: ['CLASSIFY.md'] })).updated.length === 0)
-
-  let unknownSync = false
-  try {
-    await __test.syncTemplates(ctx, { projectPath: workspace, files: ['nope.md'] })
-  } catch (error) {
-    unknownSync = error && error.statusCode === 400
-  }
-  check('sync rejects an unknown template', unknownSync)
-
-  let emptySync = false
-  try {
-    await __test.syncTemplates(ctx, { projectPath: workspace, files: [] })
-  } catch (error) {
-    emptySync = error && error.statusCode === 400
-  }
-  check('sync requires at least one template name', emptySync)
-
-  let foreignSync = false
-  try {
-    await __test.syncTemplates(ctx, { projectPath: path.join(workspace, '..', 'nope'), files: ['CLASSIFY.md'] })
-  } catch (error) {
-    foreignSync = error && error.statusCode === 400
-  }
-  check('sync rejects an unknown project', foreignSync)
-
   const partialProcedures = await __test.refreshScope(ctx, { projectPath: workspace, part: 'procedures' })
   check('refresh can target one module',
     Boolean(partialProcedures.inventory && partialProcedures.inventory.procedures)
@@ -412,6 +326,7 @@ try {
   check('stamp covers every module',
     ['globals', 'constraints', 'skills', 'procedures', 'quest'].every(key => typeof stampBefore[key] === 'string'),
     JSON.stringify(stampBefore))
+  const proceduresRoot = path.join(workspace, '.dsh', 'dsh-heipm', 'procedures')
   await writeFile(path.join(proceduresRoot, '工具-示例.md'), '# 示例\n\n正文改长了\n', 'utf8')
   const stampAfterCard = (await __test.stampScope(ctx, { projectPath: workspace })).stamps
   check('editing a card changes only the procedures stamp',

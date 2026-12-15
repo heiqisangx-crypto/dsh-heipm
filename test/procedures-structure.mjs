@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { openStore, saveCard } from '../procedures/store.js'
 import { createBackend } from '../procedures/backend.js'
 import { searchCards } from '../procedures/search.js'
+import { parseCardMarkdown, renderCardMarkdown } from '../procedures/model.js'
+import { readStructure } from '../procedures/structure.js'
 
 const root = fileURLToPath(new URL('../.dsh/PROJECT/', import.meta.url))
 mkdirSync(root, { recursive: true })
@@ -12,6 +14,83 @@ const project = mkdtempSync(join(root, 'structure-'))
 const db = openStore(':memory:')
 try {
   const api = createBackend(db, join(project, 'snapshots'))
+  const scope = 'project:demo'
+  const plain = `  Scope: ${scope}  `
+  const structured = `> **Scope**：${scope}`
+  for (const header of [plain, structured, `${plain}\r\n${structured}`]) {
+    const card = parseCardMarkdown(`# Demo\r\n${header}\r\n## 注意\r\nScope: project:other`)
+    assert.equal(card.meta.Scope, scope)
+    assert.deepEqual(parseCardMarkdown(renderCardMarkdown(card)).meta, card.meta)
+  }
+  for (const text of ['', '> **适用范围**：仅本项目', '```md\nScope: project:fake\n```',
+    '## 注意\n~~~\nScope: project:fake\n\n证据：demo\n~~~']) {
+    assert.equal(parseCardMarkdown(text).meta.Scope, undefined)
+  }
+  const footer = parseCardMarkdown(`## 注意\n\nScope: ${scope}\n\n证据：demo`).meta
+  assert.equal(footer.Scope, undefined)
+  assert.equal(footer['Scope尾注（待复核）'], scope)
+  const conflict = parseCardMarkdown(`${plain}\n> **Scope**：project:demo-alt`)
+  assert.equal(conflict.meta.Scope, undefined)
+  assert.deepEqual(JSON.parse(conflict.meta['Scope冲突（待复核）']), [scope, 'project:demo-alt'])
+  assert.deepEqual(parseCardMarkdown(renderCardMarkdown(conflict)).meta, conflict.meta)
+  const mixed = saveCard(db, {name:'mixed', reviewed:true, body:`# Mixed\n${plain}\n> **Scope**：project:demo-alt`})
+  const restored = readStructure(db, mixed).meta
+  assert.equal(restored.Scope, undefined)
+  assert.equal(restored['Scope冲突（待复核）'], conflict.meta['Scope冲突（待复核）'])
+  assert.equal(readStructure(db, mixed).applicability.status, 'needs-review')
+  const conditions = (header, slug) => {
+    const saved = saveCard(db, {name:`conditions-${slug}`, reviewed:true, body:`# Demo\n${header}`})
+    return readStructure(db, saved).applicability
+  }
+  assert.equal(conditions('', 'bare').scope, 'unknown')
+  const legacy = conditions('> **适用范围**：仅本项目\n> **前置依赖**：需要编辑器', 'legacy')
+  assert.equal(legacy.status, 'needs-review')
+  assert.equal(legacy.projectKey, null)
+  assert.equal(legacy.prerequisites, '需要编辑器')
+  assert.deepEqual(legacy.requiredTools, [])
+  const principle = conditions('Scope: general\n> **通用原理**：重新读取状态\n## 注意\n- Godot 示例', 'general')
+  assert.equal(principle.principle, '重新读取状态')
+  assert.equal(principle.scope, 'general')
+  assert.deepEqual(principle.engines, [])
+  const stack = conditions('Scope: stack\n> **引擎**：Godot@4.2, Unity\n> **平台**：Windows', 'stack')
+  assert.deepEqual(stack.engines, [{name:'godot',version:'4.2'}, {name:'unity',version:null}])
+  assert.deepEqual(stack.platforms, ['windows'])
+  assert.equal(stack.status, 'declared')
+  assert.equal(conditions('Scope: tool\n> **工具依赖**：gdmcp', 'tool').scope, 'tool')
+  for (const [i, text] of ['Scope: tool', 'Scope: general\n> **适用范围**：仅本项目',
+    'Scope: stack\n> **引擎**：Unity\n> **排除项**：Unity',
+    'Scope: tool\n> **工具依赖**：demo\n> **工具依赖**：other',
+    'Scope: general\n```\n> **通用原理**：example\n```',
+    'Scope: project:..', 'Scope: tool\n> **工具依赖**：未确认',
+    'Scope: stack\n> **引擎**：godot@', 'Scope: general\n> **Scope尾注（待复核）**：project:x',
+    'Scope: project:', 'Scope: global', '> **工具依赖**：gdmcp'].entries()) {
+    assert.equal(conditions(text, `invalid-${i}`).status, 'needs-review')
+  }
+  const limited = conditions(`${plain}\n> **引擎**：godot\n> **工具依赖**：gdmcp\n> **排除项**：unity, linux`, 'limited')
+  assert.equal(limited.projectKey, 'demo')
+  assert.equal(limited.status, 'declared')
+  assert.deepEqual(limited.requiredTools, ['gdmcp'])
+  assert.deepEqual(limited.excludes, ['unity', 'linux'])
+
+  const name = 'scope-demo'
+  const row = saveCard(db, { name, reviewed:true, body:`# Demo\n${plain}\n> **首发步数**：8` })
+  const drop = db.prepare("DELETE FROM version_meta WHERE card_id=? AND key='Scope'")
+  assert.equal(drop.run(row.id).changes, 1)
+  assert.equal(readStructure(db, {id:row.id,rev:1}).meta.Scope, scope)
+  assert.equal(readStructure(db, row).applicability.projectKey, 'demo')
+  assert.equal(drop.run(row.id).changes, 0, 'no read-time backfill')
+  const edit = args => api.mutate(project, { scope:'global', name, reviewed:true, ...args })
+  const check = () => {
+    assert.equal(edit({op:'read'}).card.meta.Scope, scope)
+    const latest = db.prepare('SELECT body FROM versions WHERE id=? ORDER BY rev DESC LIMIT 1').get(row.id)
+    assert.equal(parseCardMarkdown(latest.body).meta.Scope, scope)
+  }
+  edit({op:'save', rev:1, card:{title:'Panel',meta:{}}}); check()
+  drop.run(row.id)
+  edit({op:'set', rev:2, field:'title', value:'Field'}); check()
+  drop.run(row.id)
+  assert.deepEqual(api.report({project,card:name,result:'success',steps:3}).baselineUpdated, {from:8,to:3})
+  check()
   const body = `# 工具-gitea容器反复重启
 
 > **触发**：Gitea 容器刚启动能访问 / 十几秒后打不开

@@ -41,7 +41,7 @@ The design therefore stays file-first (no extra database), zero runtime dependen
 
 ## Sources & references
 
-**Procedures is not original to this plugin**: the prompt, the knowledge-card format (`INDEX.template.md` / `card-template.md` / `CLASSIFY.md`) and the "search the cards by task words before you start" rule come from [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures). This repository only moves it into the panel, under `.dsh/dsh-heipm/procedures/`, and rewires it to the plugin's data contract.
+**Procedures is not original to this plugin**: the prompt, the knowledge-card format (`templates/card-template.md`) and the "search the cards by task words before you start" rule come from [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures). This repository moves it into the panel, stores the cards in a global SQLite knowledge base, and rewires it to the plugin's data contract.
 
 **Chinese thinking is not original either**: the prompt text comes from [dsh-thinking-language](https://github.com/liangzz1998/dsh-thinking-language) (MIT, Copyright (c) liangzz1998). This repository only adopts it as an off-by-default `thinking/` sub-plugin, drops the options and keeps the original sentence.
 
@@ -80,7 +80,7 @@ test/                    Dependency-free tests
 
 ## Install
 
-Source package: **`1.1.0`**. The plugin requires DSH `>=0.2.2-rc.1 <0.3.0-0 || 0.3.0-rc.1` and Node `^22.19 || >=24`. Standalone Node installations must also meet the host's requirements.
+Source package: **`1.1.0`**. The plugin requires DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0` and Node `^22.19 || >=24`. Standalone Node installations must also meet the host's requirements.
 
 **From npm** (the registry's `latest` may not include the fixes in this checkout):
 
@@ -198,7 +198,7 @@ Tests cover storage and migration, agent tools, routes, client rendering, UI bea
 
 ## Compatibility
 
-- See [Install](#install) for DSH and Node ranges. Cordis: `~4.1.0 || ~4.2.0`. Of the DSH 0.3 series, only `0.3.0-rc.1` is explicitly supported.
+- See [Install](#install) for DSH and Node ranges. Cordis: `~4.1.0 || ~4.2.0`. For the DSH 0.3 series, the plugin declares support for `>=0.3.0-rc.1 <0.4.0-0`.
 - The client plugin depends on the `slots`, `locale` and `workspaces` services; the style settings page depends on the `settings.section` slot; the context menu relies on the sidebar's `data-row-key` attribute.
 - The process shelf relies on transcript semantics (`data-chat-flow-kind`, `data-chat-group-part`, `data-variant="think"`, `data-tool`, `data-disclosure-row`) rather than CSS-module hashes.
 - Every fragile dependency lives in `HOST_CONTRACT` in `client.js` and in [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md). Re-check that document after each DSH upgrade.

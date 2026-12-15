@@ -7,6 +7,11 @@ import { openStore } from './store.js'
 import { createBackend } from './backend.js'
 import { observeUsage } from './observe.js'
 import { checkReadiness } from './readiness.js'
+import { observeShadow } from './shadow.js'
+import { createHandoff } from './handoff.js'
+import { observeErrors } from './correction.js'
+import { createMetrics, observeMetrics } from './metrics.js'
+import { observationSummary } from './observation.js'
 
 export const name = 'heipm-procedures'
 export const inject = ['systemPrompt', 'commands', 'skills']
@@ -52,17 +57,38 @@ export function apply(ctx, config = {}) {
     trace('readiness failed: '+error.message)
     if (enabled) throw error
   }
-  let backend = null
+  let backend = null, metrics = null, store = null
   if (enabled) {
     if (typeof ctx.effect !== 'function') throw new Error('Missing database lifecycle')
     const db = openStore()
+    store = db
     try {
       backend = createBackend(db)
       if (typeof ctx.on === 'function') observeUsage(ctx,backend)
+      if (typeof ctx.on === 'function') {
+        metrics = createMetrics(db)
+        observeMetrics(ctx,metrics)
+        observeErrors(ctx,(agent,kind,data)=>backend.ledger.event(reportDir(ctx,{agent}),
+          {agent:{id:agent},name:'correction',callId:`correction:${kind}:${data.category}:${data.field}:${data.recurrence}`},
+          kind,{outcome:String(data.recurrence),reason:`${data.tool}:${data.category}:${data.field}`}),config.corrections === true)
+      }
+      if (typeof ctx.on === 'function' && config.injection !== false) {
+        let handoff=null
+        try { handoff=createHandoff(ctx,backend) } catch {}
+        const logShadow = config.shadowLogging === true
+        observeShadow(ctx,backend,(agent,kind,data)=>{
+          if (!logShadow) return
+          return backend.ledger.event(reportDir(ctx,{agent}),
+          {agent,callId:`shadow:${data.stage}:${data.keys.join(',')}`,name:'shadow'},kind,
+          {outcome:String(data.count),steps:data.bytes,reason:data.keys.join(',')})
+        },
+          {enabled:config.injection === true,handoff})
+      }
       ctx.effect(() => () => db.close(), 'heipm-procedures: sqlite')
     } catch (error) { db.close(); throw error }
   }
-  ctx.provide(SERVICE_NAME, { section: SECTION_NAME, backend })
+  ctx.provide(SERVICE_NAME, { section: SECTION_NAME, backend, metrics,
+    observation: store ? project => observationSummary(store, project) : null })
   // skills 服务可能缺失：拿不到就跳过，不能拖垮整段 prompt 注入。
   let disposeSkill = null
   try {

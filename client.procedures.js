@@ -85,6 +85,7 @@ window.__ModuleLoader__.load({
       .pm-proc-row:hover { background: var(--pm-accent-soft); }
       .pm-proc-row:active { background: var(--pm-accent); }
       .pm-proc-row:active .pm-proc-row-title,
+      .pm-proc-row:active .pm-proc-tag,
       .pm-proc-row:active .pm-proc-row-size { color: var(--pm-accent-ink); }
       .pm-proc-row:focus-visible { outline: 2px solid var(--pm-accent-ring); outline-offset: -2px; }
       .pm-proc-row.active { background: var(--pm-accent-soft); box-shadow: inset 2px 0 0 var(--pm-accent); }
@@ -94,6 +95,9 @@ window.__ModuleLoader__.load({
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       .pm-proc-row-size { flex: 0 0 auto; font-size: 11px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+      .pm-proc-tag { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        padding: 1px 5px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 5px; font-size: 11px; }
+      .pm-proc-conditions { font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
       .pm-proc-preview {
         flex: 0 0 var(--pm-preview-width, 42%); min-width: 280px; display: flex; flex-direction: column; min-height: 0;
         border-left: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1);
@@ -140,7 +144,7 @@ window.__ModuleLoader__.load({
       .pm-md th { background: var(--dsw-alias-bg-layer-2); font-weight: 600; }
       @media (max-width: 1180px) {
         .pm-proc-split { flex-direction: column; overflow: auto; }
-        .pm-proc-list-wrap { overflow: visible; }
+        .pm-proc-list-wrap { flex: 0 1 auto; min-height: 96px; max-height: 34vh; overflow: auto; padding: 8px; }
         .pm-proc-preview {
           flex: 1 1 auto; width: auto; min-width: 0; max-height: 46vh;
           border-left: 0; border-top: 1px solid var(--dsw-alias-border-l1);
@@ -165,6 +169,9 @@ window.__ModuleLoader__.load({
 
     const EN = {
       'global.scope': 'Shared library',
+      'scope.general':'General', 'scope.project':'Project', 'scope.stack':'Stack', 'scope.tool':'Tool',
+      'scope.unknown':'Unconfirmed', 'scope.review':'Review needed', 'scope.declared':'Declared',
+      'scope.engines':'Engine', 'scope.platforms':'Platform', 'scope.requiredTools':'Requires', 'scope.excludes':'Excludes',
       'global.search': 'Search titles and content',
       'global.new': 'New card', 'global.edit': 'Edit', 'global.delete': 'Delete',
       'global.save': 'Save globally', 'global.cancel': 'Cancel', 'global.name': 'Card name',
@@ -183,24 +190,7 @@ window.__ModuleLoader__.load({
       'empty.procedures.title': 'No procedures yet',
       'empty.procedures.body': 'Create procedures/ in this project to collect cards. Record one line in procedures/_inbox.md the moment a pitfall costs a retry.',
       'doc.exists': 'present',
-      'doc.missing': 'missing',
       'card.meta': 'Index / support file',
-      'procedures.templates.title': 'Index & templates',
-      'procedures.templates.desc': 'Files are created at ',
-      'procedures.templates.descTail': ' — not in the project root. A missing file is copied from the templates bundled with this plugin.',
-      'procedures.templates.ok': 'all present',
-      'procedures.templates.creating': 'Creating…',
-      'procedures.templates.create': 'Create',
-      'procedures.templates.createAll': 'Create missing files',
-      'procedures.templates.created': 'Created',
-      'procedures.templates.failed': 'Could not create',
-      'procedures.templates.stale': 'out of date',
-      'procedures.templates.update': 'Update',
-      'procedures.templates.updating': 'Updating…',
-      'procedures.templates.updateAll': 'Update out-of-date files',
-      'procedures.templates.updated': 'Updated',
-      'procedures.templates.syncFailed': 'Could not update',
-      'procedures.templates.confirmUpdate': 'Overwrite these files with the plugin templates?',
       'procedures.legacy.title': 'Legacy procedures/',
       'procedures.legacy.desc': 'Files still sit in ',
       'procedures.legacy.source': 'procedures/',
@@ -220,6 +210,9 @@ window.__ModuleLoader__.load({
 
     const ZH = {
       'global.scope': '全局知识库',
+      'scope.general':'通用', 'scope.project':'项目', 'scope.stack':'技术栈', 'scope.tool':'工具',
+      'scope.unknown':'未确认', 'scope.review':'待复核', 'scope.declared':'已声明',
+      'scope.engines':'引擎', 'scope.platforms':'平台', 'scope.requiredTools':'依赖', 'scope.excludes':'排除',
       'global.search': '搜索卡名和正文',
       'global.new': '新建卡片', 'global.edit': '编辑', 'global.delete': '删除',
       'global.save': '保存到全局', 'global.cancel': '取消', 'global.name': '卡名',
@@ -238,24 +231,7 @@ window.__ModuleLoader__.load({
       'empty.procedures.title': '还没有经验流程',
       'empty.procedures.body': '在本项目创建 procedures/ 以收集卡片。每当一次踩坑多花了重试，就立刻在 procedures/_inbox.md 记一行。',
       'doc.exists': '已存在',
-      'doc.missing': '缺失',
       'card.meta': '索引 / 附属文件',
-      'procedures.templates.title': '索引与模板',
-      'procedures.templates.desc': '文件创建在 ',
-      'procedures.templates.descTail': '，不会写到项目根目录；缺失的从插件内置模板复制。',
-      'procedures.templates.ok': '齐全',
-      'procedures.templates.creating': '创建中…',
-      'procedures.templates.create': '创建',
-      'procedures.templates.createAll': '创建缺失文件',
-      'procedures.templates.created': '已创建',
-      'procedures.templates.failed': '创建失败',
-      'procedures.templates.stale': '有更新',
-      'procedures.templates.update': '更新',
-      'procedures.templates.updating': '更新中…',
-      'procedures.templates.updateAll': '更新过期的模板',
-      'procedures.templates.updated': '已更新',
-      'procedures.templates.syncFailed': '更新失败',
-      'procedures.templates.confirmUpdate': '确认用插件内置模板覆盖这些文件？',
       'procedures.legacy.title': '老目录 procedures/',
       'procedures.legacy.desc': '这些卡片仍在项目根目录的 ',
       'procedures.legacy.source': 'procedures/',
@@ -273,10 +249,42 @@ window.__ModuleLoader__.load({
       'procedures.preview.error': '文件读取失败。',
     }
 
+    const reasons = {
+      '范围冲突':'Conflicting scopes', '尾注待复核':'Check footer', '范围未识别':'Unknown scope',
+      '缺少明确范围':'No explicit scope', '缺少技术栈':'Missing stack', '缺少工具':'Missing tool',
+      '项目身份未确认':'Project not identified', '旧版条件待核对':'Check legacy conditions',
+      '部分条件未展示':'Some conditions omitted', '项目标识过长':'Project ID too long',
+      '引擎或版本格式未确认':'Check engine or version', '平台或工具标识未确认':'Check platform or tool',
+      '适用条件与排除项冲突':'Conflicting exclusion', '通用声明带有限定条件':'General scope with restrictions',
+      '卡头含代码示例，需核对字段来源':'Check fields in header examples',
+    }
+    for (const [key, label] of Object.entries({引擎:'engine',平台:'platform',工具依赖:'tool',排除项:'exclusion',通用原理:'principle'})) {
+      reasons[key+'重复声明'] = `Duplicate ${label}`
+      reasons[key+'含空项'] = `Empty ${label}`
+    }
+    for (const [key, value] of Object.entries(reasons)) {
+      EN['reason.'+key] = value
+      ZH['reason.'+key] = key
+    }
+
     function createProceduresUi(deps) {
       const { Badge, api, ResizeHandle, formatBytes, loadStoredWidth, saveStoredWidth, previewSpec, locale, registerLocale } = deps
       registerLocale(locale.register(NS, { en: EN, zh: ZH }))
       const t = locale.bind(NS)
+
+      function scopeTag(a) {
+        const label = t(a.status !== 'declared' && a.scope !== 'unknown' ? 'scope.review' : 'scope.' + a.scope)
+        const value = a.projectKey || a.engines?.[0] || a.requiredTools?.[0] || a.platforms?.[0]
+        return value ? `${label} · ${value}` : label
+      }
+      function scopeDetails(a) {
+        const fields = ['engines','platforms','requiredTools','excludes'].filter(k => a[k]?.length)
+        return h('div',{className:'pm-proc-conditions'},
+          h('strong',null, t(a.status === 'declared' ? 'scope.declared' : 'scope.review'), ' · ',
+            t('scope.' + a.scope), a.projectKey ? ` · ${a.projectKey}` : ''),
+          fields.length ? h('div',null,fields.map(k => `${t('scope.' + k)}: ${a[k].join(', ')}`).join(' · ')) : null,
+          a.reasons?.length ? h('div',null,a.reasons.map(r => Object.hasOwn(reasons,r) ? t('reason.'+r) : r).join(' · ')) : null)
+      }
 
     /* ----- markdown preview (read-only, small subset) ----- */
 
@@ -422,61 +430,19 @@ window.__ModuleLoader__.load({
 
     function ProceduresSetup({ t, project, onReload }) {
       const inventory = project && project.inventory ? project.inventory : null
-      const procedures = inventory && inventory.procedures ? inventory.procedures : { items: [], templates: [] }
+      const procedures = inventory && inventory.procedures ? inventory.procedures : { items: [] }
       const items = Array.isArray(procedures.items) ? procedures.items : []
-      const templates = Array.isArray(procedures.templates) ? procedures.templates : []
       const legacy = Array.isArray(procedures.legacy) ? procedures.legacy : []
       const legacyKeys = new Set(legacy.map(entry => entry.path))
       const extras = items.filter(item => item.role === 'meta' && !legacyKeys.has(item.path))
-      const missing = templates.filter(entry => !entry.exists)
-      const stale = templates.filter(entry => entry.exists && entry.inSync === false)
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
-      const procedureDir = templates.length ? dirOf(templates[0].displayPath) : 'procedures'
 
       useEffect(() => {
         if (!notice) return undefined
         const timer = setTimeout(() => setNotice(null), 3600)
         return () => clearTimeout(timer)
       }, [notice])
-
-      async function createFiles(files, key) {
-        if (busy || !project || !project.path || !files.length) return
-        setBusy(key)
-        setNotice(null)
-        try {
-          const result = await api({ action: 'scaffold', projectPath: project.path, files })
-          const count = result && Array.isArray(result.created) ? result.created.length : 0
-          const skipped = result && Array.isArray(result.skipped) ? result.skipped.length : 0
-          setNotice({ kind: 'success', text: `${t('procedures.templates.created')} ${count}${skipped ? ` · ${t('doc.skipped')} ${skipped}` : ''}` })
-          if (onReload) onReload()
-        } catch (error) {
-          const message = error && error.message ? error.message : ''
-          setNotice({ kind: 'error', text: `${t('procedures.templates.failed')}: ${message}`.trim() })
-        } finally {
-          setBusy(null)
-        }
-      }
-
-      async function updateFiles(files, key) {
-        if (busy || !project || !project.path || !files.length) return
-        const listed = files.join('\n')
-        if (!window.confirm(`${t('procedures.templates.confirmUpdate')}\n${listed}`)) return
-        setBusy(key)
-        setNotice(null)
-        try {
-          const result = await api({ action: 'sync-templates', projectPath: project.path, files })
-          const count = result && Array.isArray(result.updated) ? result.updated.length : 0
-          const skipped = result && Array.isArray(result.skipped) ? result.skipped.length : 0
-          setNotice({ kind: 'success', text: `${t('procedures.templates.updated')} ${count}${skipped ? ` · ${t('doc.skipped')} ${skipped}` : ''}` })
-          if (onReload) onReload()
-        } catch (error) {
-          const message = error && error.message ? error.message : ''
-          setNotice({ kind: 'error', text: `${t('procedures.templates.syncFailed')}: ${message}`.trim() })
-        } finally {
-          setBusy(null)
-        }
-      }
 
       async function migrateLegacy() {
         if (busy || !project || !project.path) return
@@ -499,76 +465,8 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function dirOf(value) {
-        const text = String(value || '')
-        const cut = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'))
-        return cut > 0 ? text.slice(0, cut) : text
-      }
-
-      function row(item, key, exists) {
-        const side = []
-        if (!exists) {
-          side.push(h('button', {
-            key: 'create',
-            type: 'button',
-            className: 'pm-btn sm',
-            disabled: busy !== null,
-            onClick: () => createFiles([item.name], `${key}:${item.name}`),
-          }, busy === `${key}:${item.name}` ? t('procedures.templates.creating') : t('procedures.templates.create')))
-        } else if (item.inSync === false) {
-          side.push(h(Badge, { key: 'stale', on: false }, t('procedures.templates.stale')))
-          side.push(h('button', {
-            key: 'update',
-            type: 'button',
-            className: 'pm-btn sm',
-            disabled: busy !== null,
-            onClick: () => updateFiles([item.name], `${key}:${item.name}`),
-          }, busy === `${key}:${item.name}` ? t('procedures.templates.updating') : t('procedures.templates.update')))
-        } else {
-          side.push(h(Badge, { key: 'exists', on: true }, t('doc.exists')))
-        }
-        return h('li', { key },
-          h('div', { className: 'pm-row static' },
-            h('span', { className: `pm-dot${exists ? ' on' : ''}` }),
-            h('span', { className: 'pm-row-main' },
-              h('span', { className: 'pm-row-title' }, item.label ? `${item.label} · ${item.name}` : item.name),
-              h('span', { className: 'pm-row-path', title: item.displayPath }, item.displayPath),
-            ),
-            ...side,
-          ),
-        )
-      }
-
       return h('div', { className: 'pm-proc-setup' },
-        h('div', { className: 'pm-setup-block' },
-          h('div', { className: 'pm-card-title' },
-            t('procedures.templates.title'),
-            h(Badge, { on: missing.length === 0 && stale.length === 0 },
-              missing.length
-                ? `${missing.length} ${t('doc.missing')}`
-                : stale.length
-                  ? `${stale.length} ${t('procedures.templates.stale')}`
-                  : t('procedures.templates.ok')),
-          ),
-          h('div', { className: 'pm-card-body' }, t('procedures.templates.desc'), h('code', { className: 'pm-setup-dir' }, procedureDir), t('procedures.templates.descTail')),
-          h('ul', { className: 'pm-list' }, templates.map(entry => row({ name: entry.name, label: entry.label, displayPath: entry.displayPath, inSync: entry.inSync }, 'tpl', entry.exists))),
-          missing.length
-            ? h('button', {
-                type: 'button',
-                className: 'pm-btn sm',
-                disabled: busy !== null,
-                onClick: () => createFiles(missing.map(entry => entry.name), 'tpl:all'),
-              }, busy === 'tpl:all' ? t('procedures.templates.creating') : t('procedures.templates.createAll'))
-            : null,
-          stale.length
-            ? h('button', {
-                type: 'button',
-                className: 'pm-btn sm',
-                disabled: busy !== null,
-                onClick: () => updateFiles(stale.map(entry => entry.name), 'tpl:update-all'),
-              }, busy === 'tpl:update-all' ? t('procedures.templates.updating') : t('procedures.templates.updateAll'))
-            : null,
-        ), legacy.length
+        legacy.length
             ? h('div', { className: 'pm-setup-block legacy' },
                 h('div', { className: 'pm-card-title' },
                   t('procedures.legacy.title'),
@@ -638,7 +536,7 @@ window.__ModuleLoader__.load({
 
     function ProceduresSection({ t, project, onReload }) {
       const inventory = project && project.inventory ? project.inventory : null
-      const procedures = inventory && inventory.procedures ? inventory.procedures : { roots: [], items: [], templates: [], missing: [] }
+      const procedures = inventory && inventory.procedures ? inventory.procedures : { roots: [], items: [] }
       const items = Array.isArray(procedures.items) ? procedures.items : []
       const legacyPaths = new Set((Array.isArray(procedures.legacy) ? procedures.legacy : []).map(entry => entry.path))
       const visible = legacyPaths.size ? items.filter(item => !legacyPaths.has(item.path)) : items
@@ -826,10 +724,11 @@ window.__ModuleLoader__.load({
               onClick:()=>changeCard({op:'reject',id:draft.id,rev:draft.rev,name:draft.name})},t('global.reject')) : null,
             h('button',{className:'pm-btn',disabled:saving,onClick:()=>{setDraft(null);setError('')}},t('global.cancel'))))
         if (!active) return h('div', { className: 'pm-preview-empty' }, t('procedures.preview.empty'))
-        return h('div', { className: 'pm-preview-scroll' },
+        return h('div', { className: 'pm-preview-scroll', key:active.path },
           h('div', { className: 'pm-preview-head' },
             h('div', { className: 'pm-preview-title' }, active.slug),
             h('div', { className: 'pm-preview-path' }, active.displayPath),
+            active.applicability ? scopeDetails(active.applicability) : null,
             procedures.global ? h('div',{className:'pm-proc-actions'},
               h('button',{className:'pm-btn sm',disabled:saving,onClick:()=>openEdit(active)},t('global.edit')),
               h('button',{className:'pm-btn sm danger',disabled:saving,onClick:()=>changeCard({op:'delete',id:active.id,rev:active.version,name:active.slug})},t('global.delete'))) : null,
@@ -883,6 +782,7 @@ window.__ModuleLoader__.load({
                           onClick: () => setSelected(item.path),
                         },
                           h('span', { className: 'pm-proc-row-title' }, label || item.slug),
+                          item.applicability ? h('span',{className:'pm-proc-tag',title:scopeTag(item.applicability)},scopeTag(item.applicability)) : null,
                           h('span', { className: 'pm-proc-row-size' }, formatBytes(item.size || 0)),
                         )))
                       : null,

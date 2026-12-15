@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { apply, inject, name } from '../thinking/index.js'
 
 const TEXT = [
-  '始终使用简体中文进行内部思考与推理：你的 reasoning（思考过程）、分析、计划、反思和内心独白都必须用简体中文书写，不要使用英文思考。',
+  '始终使用简体中文进行内部思考与推理：你的 reasoning（思考过程）、分析、计划、反思和内心独白都必须全程用简体中文书写，不要用英文写思考句子（代码、命令、路径和专有名词可保留原文）。',
   '回复语言跟随用户使用的语言，除非用户明确要求其他语言。',
 ].join('\n')
 
@@ -87,3 +87,34 @@ const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.
 assert.equal(manifest.exports['./thinking'], './thinking/index.js')
 assert.ok(manifest.files.includes('thinking/index.js'))
 console.log('ok   the sub-plugin ships disabled by default and is exported')
+
+/* 7. 每轮第一步追加一次短提醒：同一轮不重复，拒收或空消息原样返回。 */
+{
+  let preStep = null
+  const ctx = {
+    effect: run => { run(); return () => {} },
+    systemPrompt: { section: () => () => {}, context: () => () => {} },
+    on: (event, handler) => { if (event === 'agent/pre-step') preStep = handler; return () => {} },
+  }
+  apply(ctx)
+  assert.equal(typeof preStep, 'function', 'the sub-plugin must hook agent/pre-step when available')
+  const decision = {
+    kind: 'enter',
+    messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }],
+  }
+  const run = (turn, next) => preStep({ agent: { id: 's1' }, turn }, async () => next)
+
+  const first = await run(1, decision)
+  assert.equal(first.messages.length, 2)
+  assert.equal(first.messages[0], decision.messages[0])
+  assert.equal(first.messages[1].source.kind, 'heipm-thinking')
+  assert.match(first.messages[1].content[0].text, /简体中文/)
+
+  assert.equal(await run(1, decision), decision, 'same turn must not repeat the reminder')
+  assert.equal((await run(2, decision)).messages.length, 2, 'a new turn gets its own reminder')
+  const rejected = { kind: 'reject' }
+  assert.equal(await run(3, rejected), rejected)
+  const empty = { kind: 'enter', messages: [] }
+  assert.equal(await run(3, empty), empty)
+}
+console.log('ok   a per-turn Chinese-thinking reminder is appended once per turn')

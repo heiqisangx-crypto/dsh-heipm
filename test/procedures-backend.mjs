@@ -22,11 +22,11 @@ try {
   const call = (name,args)=>tools.get(name).execute(args,{agent:{id:'sample'}})
   const find = args=>call('proc_find',{keyword:'sample', ...args})
   const report = args=>call('proc_report',{card:'a',...args})
-  const body = '# Sample\n> **首发步数**：10\n> **脚本**：scripts/task.js\n## 流程\n- start\n## 验券\n- check'
+  const body = '# Sample\nScope: general\n> **首发步数**：10\n> **脚本**：scripts/task.js\n## 流程\n- start\n## 验券\n- check'
   saveCard(db,{name:'a',body,reviewed:true})
   saveCard(db,{name:'bb',body:'# sample',reviewed:true})
   saveCard(db,{name:'hidden',body})
-  const result = await find({limit:1,projectPath:'other'})
+  const result = await find({limit:1,projectPath:root})
   assert.equal(result.total,2)
   assert.equal(result.shown,1)
   assert.equal(result.cards[0].card,'a')
@@ -88,6 +88,15 @@ try {
   })
   assert.equal(existsSync(temp),false)
   assert.equal((await backend.command('proc-stats','A',['--record'],()=>assert.fail())).ok,false)
+  // skip 必须写原因并留在 usage_event，不能靠“只命中不采用”逃过核对。
+  await assert.rejects(call('proc_report',{card:'a',result:'skip'}),/skip 必须写 reason/)
+  const skipCard = lookupCard(db,'a')
+  const skipSession = {agent:{id:'skip-session'},callId:'read-a'}
+  backend.ledger.event(process.cwd(),skipSession,'read',{id:skipCard.id,rev:skipCard.rev})
+  const readSeq = db.prepare("SELECT seq FROM usage_event WHERE session='skip-session' AND kind='read' ORDER BY seq DESC LIMIT 1").get().seq
+  const skipped = await backend.report({card:'a',result:'skip',project:process.cwd(),reason:'不适用于本轮任务',readSeq},{agent:{id:'skip-session'},callId:'skip-a'})
+  assert.equal(skipped.result,'skip')
+  assert.equal(db.prepare("SELECT reason FROM usage_event WHERE session='skip-session' AND kind='skip'").get().reason,'不适用于本轮任务')
   const item = backend.inventory().items.find(r=>r.slug==='new')
   assert.equal(item.version,2)
   assert.equal(item.content,update.body)

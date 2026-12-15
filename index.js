@@ -1,7 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
+
 import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
@@ -31,29 +31,12 @@ const PRIMARY_CANDIDATES = ['AGENTS.md', 'AGENTS.local.md']
 const SKILL_ROOTS = ['.dsh/skills', 'skills', '.agents/skills']
 const PROCEDURE_ROOTS = ['procedures']
 
-// Built-in scaffolds shipped with the plugin: copied into a project only when
-// the target file is absent. All destinations stay under .dsh/dsh-heipm so the
-// project root stays clean. The tools are neither copied nor listed in the UI:
-// they take --dir / --workspace arguments, so the plugin's single shipped copy
-// in templates/tools serves every project.
-const TEMPLATE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'templates')
+// 卡片只存全局 SQLite；项目里的 .dsh/dsh-heipm/procedures 只剩旧 Markdown 迁移入口。
+// templates/tools 的脚本不复制进项目：它们接受 --dir / --workspace，全 profile 一份。
 const PROCEDURE_DIR = '.dsh/dsh-heipm/procedures'
 const QUEST_DB = QUEST_DB_RELATIVE
 /* 旧 Markdown 只在迁移时读一次，之后不再写。 */
 const QUEST_LEGACY_RELATIVE = '.dsh/dsh-heipm/任务清单.md'
-const PROCEDURE_TEMPLATES = [
-  { name: 'INDEX.template.md', dest: `${PROCEDURE_DIR}/INDEX.template.md`, role: 'index', label: '索引' },
-  { name: 'card-template.md', dest: `${PROCEDURE_DIR}/card-template.md`, role: 'template', label: '卡片模板' },
-  { name: 'CLASSIFY.md', dest: `${PROCEDURE_DIR}/CLASSIFY.md`, role: 'classify', label: '分类判据' },
-]
-
-function scaffoldCatalog() {
-  return PROCEDURE_TEMPLATES.map(meta => ({
-    name: meta.dest.slice(meta.dest.lastIndexOf('/') + 1),
-    source: [meta.name],
-    dest: meta.dest,
-  }))
-}
 
 /** 启动追踪：挂载链路断在哪一步，重启后看 ~/.dsh/dsh-heipm/boot.log。 */
 export function trace(line) {
@@ -212,8 +195,6 @@ export const __test = {
   collect,
   save,
   remove,
-  scaffold,
-  syncTemplates,
   handle,
   serveQuestAsset,
   migrateProcedures,
@@ -294,16 +275,6 @@ async function handle(ctx, req, res, peer) {
     if (payload.action === 'delete') {
       const deleted = await remove(ctx, payload)
       send(res, 200, { ok: true, ...deleted })
-      return
-    }
-    if (payload.action === 'scaffold') {
-      const created = await scaffold(ctx, payload)
-      send(res, 200, { ok: true, ...created })
-      return
-    }
-    if (payload.action === 'sync-templates') {
-      const synced = await syncTemplates(ctx, payload)
-      send(res, 200, { ok: true, ...synced })
       return
     }
     if (payload.action === 'migrate') {
@@ -1033,11 +1004,6 @@ function firstFrontMatterDescription(content) {
 
 function procedureRole(name) {
   const value = String(name || '')
-  const meta = PROCEDURE_TEMPLATES.find(entry => {
-    const target = entry.dest.slice(entry.dest.lastIndexOf('/') + 1)
-    return target.toLowerCase() === value.toLowerCase()
-  })
-  if (meta) return meta.role
   return value.startsWith('_') ? 'meta' : 'card'
 }
 
@@ -1088,50 +1054,12 @@ async function listProcedureInventory(ctx, projectPath) {
   })
 
   const root = path.join(projectPath, ...PROCEDURE_DIR.split('/'))
-  const ownNames = perRoot.get(PROCEDURE_DIR) || new Set()
-  const templates = []
-  for (const meta of PROCEDURE_TEMPLATES) {
-    const target = path.join(projectPath, ...meta.dest.split('/'))
-    const name = path.basename(target)
-    const exists = ownNames.has(name.toLowerCase())
-    const builtIn = await readBuiltInFile(meta.name)
-    const local = exists
-      ? await readInstructionFile(fs, target, name, relativeDisplay(projectPath, target), false)
-      : null
-    templates.push({
-      name,
-      role: meta.role,
-      label: meta.label,
-      path: target,
-      displayPath: shortPath(target),
-      exists,
-      builtIn: builtIn !== null,
-      inSync: exists && builtIn !== null && local && !local.tooLarge && typeof local.content === 'string'
-        ? normalizeTemplate(local.content) === normalizeTemplate(builtIn)
-        : null,
-    })
-  }
-
   return {
     roots: PROCEDURE_ROOTS,
     dir: root,
     dirDisplay: shortPath(root),
     items: found,
-    templates,
-    missing: templates.filter(entry => !entry.exists).map(entry => entry.name),
     legacy: await listLegacyProcedures(ctx, projectPath),
-  }
-}
-
-function normalizeTemplate(text) {
-  return String(text).replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n+$/, '')
-}
-
-async function readBuiltInFile(...parts) {
-  try {
-    return await readFile(path.join(TEMPLATE_DIR, ...parts), 'utf8')
-  } catch {
-    return null
   }
 }
 
@@ -1210,95 +1138,6 @@ async function remove(ctx, payload) {
   return { path: filePath, deleted: true }
 }
 
-async function scaffold(ctx, payload) {
-  const fs = ctx.get('fs')
-  if (!fs) throw new Error('Filesystem service is unavailable')
-  const projectPath = knownProjectPath(ctx, payload.projectPath)
-  const catalog = scaffoldCatalog()
-  const requested = Array.isArray(payload.files) && payload.files.length
-    ? payload.files
-    : catalog.map(entry => entry.name)
-
-  const created = []
-  const skipped = []
-
-  for (const raw of requested) {
-    const entry = catalog.find(item => item.name === raw)
-    if (!entry) {
-      const error = new Error(`Unknown template: ${String(raw)}`)
-      error.statusCode = 400
-      throw error
-    }
-    const filePath = path.join(projectPath, ...entry.dest.split('/'))
-    await mkdir(path.dirname(filePath), { recursive: true })
-    const target = await fs.resolve(filePath)
-    const current = await fs.stat(target)
-    if (current) {
-      skipped.push(entry.name)
-      continue
-    }
-    const content = await readBuiltInFile(...entry.source)
-    if (content === null) {
-      const error = new Error(`Built-in template is missing: ${entry.name}`)
-      error.statusCode = 500
-      throw error
-    }
-    await fs.writeText(target, content, { kind: 'createIfAbsent' }, undefined, writePolicy(ctx, filePath))
-    created.push({ name: entry.name, path: filePath })
-  }
-
-  return { dir: projectPath, created, skipped }
-}
-
-async function syncTemplates(ctx, payload) {
-  const fs = ctx.get('fs')
-  if (!fs) throw new Error('Filesystem service is unavailable')
-  const projectPath = knownProjectPath(ctx, payload.projectPath)
-  const requested = Array.isArray(payload.files) ? payload.files : []
-  if (!requested.length) {
-    const error = new Error('Missing template names')
-    error.statusCode = 400
-    throw error
-  }
-  const catalog = scaffoldCatalog()
-
-  const updated = []
-  const skipped = []
-
-  for (const raw of requested) {
-    const entry = catalog.find(item => item.name === raw)
-    if (!entry) {
-      const error = new Error(`Unknown template: ${String(raw)}`)
-      error.statusCode = 400
-      throw error
-    }
-    const filePath = path.join(projectPath, ...entry.dest.split('/'))
-    const target = await fs.resolve(filePath)
-    const current = await fs.stat(target)
-    if (!current || current.type !== 'file') {
-      skipped.push(entry.name)
-      continue
-    }
-    const content = await readBuiltInFile(...entry.source)
-    if (content === null) {
-      const error = new Error(`Built-in template is missing: ${entry.name}`)
-      error.statusCode = 500
-      throw error
-    }
-    const local = await fs.readText(target)
-    if (normalizeTemplate(local) === normalizeTemplate(content)) {
-      skipped.push(entry.name)
-      continue
-    }
-    await fs.writeText(target, content, {
-      kind: 'replaceIfVersion',
-      version: String(current.version),
-    }, undefined, writePolicy(ctx, filePath))
-    updated.push({ name: entry.name, path: filePath })
-  }
-
-  return { dir: projectPath, updated, skipped }
-}
 
 function knownProjectPath(ctx, value) {
   if (typeof value !== 'string' || !value.trim()) {

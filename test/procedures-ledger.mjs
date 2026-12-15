@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { openStore, saveCard } from '../procedures/store.js'
 import { createBackend } from '../procedures/backend.js'
 import { observeUsage } from '../procedures/observe.js'
+import { openQuestDb, addRequirement, addItem, setItemsState } from '../quest-store.js'
 
 const db = openStore(':memory:')
 try {
@@ -59,5 +60,78 @@ try {
   state('t4','r2-i1','awaiting')
   state('t3','r2-i1','running')
   assert.equal(scope(),'requirement:r1')
+  const quests = openQuestDb(':memory:')
+  try {
+    const req = addRequirement(quests,'batch').id
+    const parent = addItem(quests,req,'parent').id
+    const first = addItem(quests,req,'first',null,parent).id
+    const second = addItem(quests,req,'second').id
+    const other = addItem(quests,addRequirement(quests,'other').id,'third').id
+    const worker = {id:'batch-worker'}
+    const unit = ()=>ledger.scope(project,worker.id).unit
+    function batch(callId,itemIds,state) {
+      const result = setItemsState(quests,itemIds,state)
+      const notify = ()=>observe({agent:worker,callId,name:'quest_write',arguments:{op:'set_state',itemIds,state}},
+        {value:{ok:true,result}})
+      notify()
+      return notify
+    }
+    const replay = batch('start',[first,second,first,parent,'r99-i1'],'running')
+    assert.equal(unit(),'requirement:'+req)
+    const count = ()=>db.prepare('SELECT count(*) n FROM task_signal WHERE session=?').get(worker.id).n
+    assert.equal(count(),2)
+    batch('failed',[parent,'r99-i1'],'running')
+    assert.equal(count(),2)
+    batch('more',[other],'running')
+    assert.equal(unit(),'session:'+worker.id)
+    batch('finish',[first,other],'awaiting')
+    assert.equal(unit(),'task:'+second)
+    replay()
+    assert.equal(unit(),'task:'+second)
+    assert.equal(count(),5)
+    observe({agent:worker,callId:'example',name:'read'},{isError:false})
+    assert.equal(ledger.summary(project,unit()).find(r=>r.session===worker.id).calls,1)
+    batch('last',[second],'done')
+    assert.equal(unit(),'session:'+worker.id)
+    assert.equal(scope(),'requirement:r1')
+  } finally { quests.close() }
+  const delayed = {agent:{id:'delayed'}}
+  let serial = 0
+  const emit = (kind,info)=>ledger.event(project,{...delayed,callId:String(++serial)},kind,info)
+  const turn = (n,unit='work')=>ledger.bind(project,delayed.agent.id,unit,n)
+  turn(2)
+  emit('read',b)
+  for (let i=0;i<11;i++) emit('step')
+  turn(3)
+  for (let i=0;i<4;i++) emit('step')
+  const report = backend.report({project,card:'beta',result:'success'},{...delayed,callId:'late'})
+  assert.equal(report.actual,11)
+  assert.equal(ledger.measuredSteps(project,delayed,b),null)
+  emit('read',b)
+  turn(4)
+  emit('step')
+  assert.equal(ledger.measuredSteps(project,delayed,b),null)
+  emit('read',b)
+  emit('step')
+  emit('read',b)
+  emit('step')
+  emit('find')
+  emit('step')
+  assert.equal(ledger.measuredSteps(project,delayed,b),2)
+  turn(5)
+  emit('read',backend.lookup('alpha'))
+  emit('step')
+  assert.equal(ledger.measuredSteps(project,delayed,b),2)
+  turn(5,'other')
+  turn(5)
+  emit('step')
+  assert.equal(ledger.measuredSteps(project,delayed,backend.lookup('alpha')),1)
+  emit('read',b)
+  emit('step')
+  emit('read',backend.lookup('alpha'))
+  assert.equal(ledger.measuredSteps(project,delayed,b),null)
+  assert.equal(ledger.measuredSteps(project,delayed,backend.lookup('alpha')),null)
+  emit('skip',b)
+  assert.equal(ledger.measuredSteps(project,delayed,b),null)
 } finally { db.close() }
 console.log('procedures ledger: OK')

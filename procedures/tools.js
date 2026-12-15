@@ -3,6 +3,35 @@ import os from 'node:os'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { parseCardMarkdown } from './model.js'
+import { deriveApplicability } from './applicability.js'
+import { eligibility } from './eligibility.js'
+import { projectProfile } from './profile.js'
+
+// Shared by search results and inventory. Never copy free-form instructions into labels.
+export function applicabilitySummary(body) {
+  const a = deriveApplicability(parseCardMarkdown(body).meta, body)
+  const reasons = [...new Set(a.reasons)]
+  const result = { scope:a.scope, status:a.status }
+  const include = (key, values) => {
+    const safe = values.filter(v => /^[\w.+-]{1,48}(?:[:@][\w.+-]{1,48})?$/.test(v)).slice(0, 5)
+    if (safe.length !== values.length) reasons.push('部分条件未展示')
+    if (safe.length) result[key] = safe
+  }
+  if (a.projectKey) {
+    if (a.projectKey.length <= 48) result.projectKey = a.projectKey
+    else reasons.push('项目标识过长')
+  }
+  include('engines', a.engines.map(e => e.version ? `${e.name}@${e.version}` : e.name))
+  include('platforms', a.platforms)
+  include('requiredTools', a.requiredTools)
+  include('excludes', a.excludes)
+  if (reasons.length) {
+    result.status = 'needs-review'
+    result.reasons = [...new Set(reasons)]
+  }
+  return result
+}
 
 const TOOLS_DIR = fileURLToPath(new URL('../templates/tools/', import.meta.url)).replace(/[\\/]$/, '')
 const toolPath = name => path.join(TOOLS_DIR, name)
@@ -136,7 +165,7 @@ export async function registerCommands(commands, ctx, backend) {
     ? probeArgs(dir, tokens, invocation, ctx)
     : entry.args(dir, tokens, invocation))
 
-  return PROCEDURE_COMMANDS.map(entry => commands.register({
+  const registered = PROCEDURE_COMMANDS.map(entry => commands.register({
     name: entry.name,
     description: `${entry.title} · ${entry.description}`,
     ...(entry.input ? { input: entry.input } : {}),
@@ -149,6 +178,36 @@ export async function registerCommands(commands, ctx, backend) {
       return { kind: result.ok ? 'success' : 'error', text: result.text }
     },
   }))
+  registered.push(commands.register({
+    name: 'proc-find',
+    description: '搜卡 · 用短 tag 检索经验卡，输出与 agent 的 proc_find 完全相同的结果（只读）',
+    input: { hint: '<短 tag 空格分隔>，可加 --limit N；例如：/proc-find 飞书 多行' },
+    handler: async invocation => {
+      const tokens = tokensOf(invocation)
+      let limit = 5
+      const words = []
+      for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i] === '--limit') {
+          const n = Number(tokens[++i])
+          if (Number.isFinite(n)) limit = Math.max(1, Math.min(20, Math.floor(n)))
+          continue
+        }
+        words.push(tokens[i])
+      }
+      const keyword = words.join(' ').trim()
+      if (!keyword) return { kind: 'error', text: '用法：/proc-find <短 tag 空格分隔> [--limit N]；例如：/proc-find 飞书 多行' }
+      try {
+        const project = projectOf(ctx, invocation) || process.cwd()
+        const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
+        const profile = searchProfile(ctx, invocation?.agent, project, undefined, invocation?.toolStep)
+        // 命令输出给人看：保留多行格式，DSH 前端才会提供展开/收起。
+        return { kind: 'success', text: JSON.stringify(findCards(dir, keyword, limit, backend || undefined, profile), null, 2) }
+      } catch (error) {
+        return { kind: 'error', text: '搜卡失败：' + (error && error.message ? error.message : String(error)) }
+      }
+    },
+  }))
+  return registered
 }
 
 // ---- 流程卡结果上报（proc_report） ----
@@ -216,7 +275,7 @@ const REPORT_SCHEMA = {
   properties: {
     card: { type: 'string', description: '卡名（文件名，不带 .md）' },
     result: { type: 'string', enum: REPORT_RESULTS, description: 'success=照卡解决；fail=照卡没解决；worse=照卡后问题变大' },
-    reason: { type: 'string', description: '失败或变差时必填：缺什么、为什么没成' },
+    reason: { type: 'string', description: 'fail/worse/skip 必填：fail/worse 写缺什么、为什么没成；skip 写卡为什么不适用/未采用' },
     steps: { type: 'number', description: '从开工到解决用掉的工具调用数' },
     perfect: { type: 'boolean', description: '全程没有失败命令、没有返工、用户没否定' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
@@ -229,6 +288,10 @@ const REPORT_OUTPUT = {
   type: 'object',
   properties: {
     ok: { type: 'boolean' },
+    pending: { type: 'array', items: { type: 'object', properties: {
+      card: { type: 'string' }, rev: { type: 'integer' }, readSeq: { type: 'integer' },
+      unit: { type:'string' }, originTurn: { type:'integer' },
+    } } },
     card: { type: 'string' },
     result: { type: 'string' },
     health: { type: 'object' },
@@ -242,21 +305,38 @@ const REPORT_OUTPUT = {
 
 export function registerReportTool(ctx, backend) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
+  const feedback = backend?.ledger?.pending
   const tool = {
     name: 'proc_report',
-    description: 'Record how a procedure card worked out: success / fail / worse. '
+    description: feedback ? '交付前用 result=pending 查已读未确认卡；按返回的 card、readSeq 逐张确认。未采用用 skip 并写清原因，实际采用报 success/fail/worse，失败说明 reason。'
+      : 'Record how a procedure card worked out: success / fail / worse. '
       + 'Call it whenever you followed a card, and ALWAYS when the card did not work — '
       + 'reports feed the suspect flag so the next agent does not copy a broken card.',
-    parameters: REPORT_SCHEMA,
-    output: { schema: REPORT_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    parameters: feedback ? {
+      ...REPORT_SCHEMA, required:['result'], properties:{...REPORT_SCHEMA.properties,
+        result:{type:'string',enum:[...REPORT_RESULTS,'pending','skip']},
+        scope:{type:'string',enum:['session','unit'],description:'pending 默认查本项目当前会话，unit 只查当前工作单元'},
+        readSeq:{type:'integer',description:'核对时传 pending 返回的阅读序号，skip 必填'},
+      },
+    } : REPORT_SCHEMA,
+    output: { schema: REPORT_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
       const card = String(args.card || '').replace(/\.md$/, '').trim()
-      if (!card) throw new Error('proc_report 需要 card（卡名，不带 .md）')
       const result = String(args.result || '').trim()
+      const project = reportDir(ctx, exec, args.projectPath)
+      if (feedback && result==='pending') {
+        const pending = feedback(project,exec,args.scope ?? 'session').map(({id,...row})=>row)
+        return {ok:true,pending,hint:pending.length ? '按原工作单元和阅读轮次核对，传 readSeq。未采用报 skip 并写清原因；结果未定保留待确认。' : '所查范围无待确认阅读。'}
+      }
+      if (!card) throw new Error('proc_report 需要 card（卡名，不带 .md）')
+      if (feedback && result==='skip') {
+        const reason = String(args.reason || '').trim()
+        if (!reason) throw new Error('skip 必须写 reason：说明这张卡为什么不适用/未采用')
+        return backend.report({card,result,project,readSeq:args.readSeq,reason},exec)
+      }
       if (!REPORT_RESULTS.includes(result)) throw new Error('proc_report 的 result 只能是 ' + REPORT_RESULTS.join(' / '))
       const reason = String(args.reason || '').trim()
       if (result !== 'success' && !reason) throw new Error('失败或变差时必须写 reason：缺什么、为什么没成')
-      const project = reportDir(ctx, exec, args.projectPath)
       if (backend) return reportResult(backend.report({ ...args, card, result, reason, project }, exec))
       const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
       if (!existsSync(dir) || !readdirSync(dir).some(file => file === card + '.md')) {
@@ -306,7 +386,7 @@ export function registerReportTool(ctx, backend) {
       if (delta !== null && baseline > 0 && actual > Math.round(baseline * 1.5)) {
         hint = (hint ? hint + ' ' : '')
           + '本次走了 ' + actual + ' 步，卡里基线是 ' + baseline + ' 步（多 ' + delta + '）。'
-          + '照卡却绕了远路，说明卡漏了关键一步：把多出来的那段记下来（proc_inbox_add 或直接补卡），否则下个人还会绕。'
+          + '照卡却绕了远路，说明卡漏了关键一步：用 proc_card read→update 把缺的步骤补进正式卡，并用 cardfix 记 inbox、保存时消费；inbox 只是待整理，不是知识卡，否则下个人还会绕。'
       }
       if (baselineUpdated) {
         hint = (hint ? hint + ' ' : '')
@@ -473,7 +553,7 @@ export function registerInboxAddTool(ctx, backend) {
     name: 'proc_inbox_add',
     description: 'Append one line to the procedures inbox (_inbox.md, section "## 待整理"). Call it the moment you hit a pitfall — before the memory fades. Idempotent: the same note twice does not duplicate.',
     parameters: INBOX_ADD_SCHEMA,
-    output: { schema: INBOX_ADD_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    output: { schema: INBOX_ADD_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
       const note = String(args.note || '').replace(/^\s*[-*]\s+/, '').replace(/\s+/g, ' ').trim()
       if (!note) throw new Error('proc_inbox_add 需要 note（一行笔记）')
@@ -547,7 +627,7 @@ export function registerInboxListTool(ctx, backend) {
     name: 'proc_inbox_list',
     description: 'List pending pitfall notes from the procedures inbox (_inbox.md, section "## 待整理") with their real file line numbers.',
     parameters: INBOX_LIST_SCHEMA,
-    output: { schema: INBOX_LIST_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    output: { schema: INBOX_LIST_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
       if (backend) return backend.listNotes(reportDir(ctx,exec,args.projectPath))
       const file = inboxFile(ctx, exec, args.projectPath)
@@ -619,36 +699,110 @@ function scriptInfo(dir, line) {
   return { file, path: full, exists, hint: line.length > 120 ? line.slice(0, 119) + '…' : line }
 }
 
-export function findCards(dir, keyword, limit = 5, backend) {
-  const words = String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean)
+function chineseFragments(words) {
+  const parts = new Set()
+  const segmenter = new Intl.Segmenter('zh', {granularity:'word'})
+  for (const word of words) {
+    if (!/^\p{Script=Han}{3,32}$/u.test(word)) continue
+    for (const {segment} of segmenter.segment(word)) {
+      if ([...segment].length >= 2 && !words.includes(segment)) parts.add(segment)
+      if (parts.size >= 8) return parts
+    }
+  }
+  return parts
+}
+
+export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
+  const words = [...new Set(String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean))]
   if (!words.length) return { total: 0, shown: 0, cards: [], hint: '给一个任务词，例如「拖动」「导出」「截图」' }
+  const decisions = new Map()
+  function search(term) {
+    return backend.search(term, Infinity).filter(row => {
+      if (!decisions.has(row.id)) decisions.set(row.id, eligibility(row.body,profile,keyword))
+      return decisions.get(row.id).mode !== 'exclude'
+    })
+  }
   let files = []
   try {
     files = backend
-      ? (backend.search ? backend.search(keyword) : backend.cards())
+      ? (backend.search ? search(words.join(' ')) : backend.cards())
       : readdirSync(dir).filter(file => file.endsWith('.md') && !CARD_SKIP.has(file))
   } catch (error) {
     if (backend) throw error
     return { total: 0, shown: 0, cards: [], hint: '卡库目录不存在：先建 procedures/ 或直接做任务' }
   }
   const hits = []
-  for (const file of files) {
+  const seen = new Set()
+  let tier = 'exact'
+  function collect(file, rare, fragments) {
     let text = ''
     if (!backend) {
-      try { text = readFileSync(path.join(dir, file), 'utf8') } catch { continue }
+      try { text = readFileSync(path.join(dir, file), 'utf8') } catch { return }
     }
     const card = backend ? parseCard(file.name + '.md',file.body) : parseCard(file, text)
     if (backend) card.id = file.id
     const hay = (card.name + ' ' + card.title + ' ' + card.trigger + ' ' + card.anchors).toLowerCase()
-    let score = 0
-    for (const word of words) if (hay.includes(word)) score++
-    if (score > 0) hits.push({ ...card, score, weight:backend?.weight?.(file) ?? 0 })
+    const primary = words.filter(word => hay.includes(word))
+    const pieces = fragments?.filter(part => hay.includes(part))
+    if (pieces ? !pieces.length : !primary.length) return
+    const body = (backend ? file.body : text).toLowerCase()
+    const matched = words.filter(word => hay.includes(word) || body.includes(word))
+    if (rare && matched.length < 2 && !primary.some(w => rare.has(w))) return
+    const score = matched.length * (words.length + 1) + primary.length + (pieces?.length ?? 0)
+    const raw = backend ? file.body : text
+    const decision = decisions.get(card.id) ?? eligibility(raw,profile,keyword)
+    if (decision.mode === 'exclude' || seen.has(card.id ?? card.name)) return
+    seen.add(card.id ?? card.name)
+    hits.push({ ...card, raw, decision, tier, matched, pieces, score, weight:backend?.weight?.(file) ?? 0 })
   }
-  hits.sort((a, b) => b.score - a.score || b.weight - a.weight || a.name.length - b.name.length)
+  for (const file of files) collect(file)
+  const usable = () => hits.some(h => h.decision.mode === 'steps')
+  const frequency = rows => rows.filter(r => decisions.get(r.id).mode === 'steps').length || rows.length
+  if (!usable() && words.length > 1 && backend?.search) {
+    tier = 'partial'
+    const candidates = new Map()
+    const rare = new Set()
+    for (const word of words) {
+      const rows = search(word)
+      if (word.length >= 3 && frequency(rows) <= 3) rare.add(word)
+      for (const row of rows) candidates.set(row.id,row)
+    }
+    for (const file of candidates.values()) collect(file,rare)
+  }
+  if (!usable() && backend?.search) {
+    tier = 'fragment'
+    const candidates = new Map()
+    for (const part of chineseFragments(words)) {
+      const rows = search(part)
+      if (frequency(rows) > 3) continue
+      for (const row of rows) {
+        if (!candidates.has(row.id)) candidates.set(row.id,{row,parts:[]})
+        candidates.get(row.id).parts.push(part)
+      }
+    }
+    for (const {row,parts} of candidates.values()) collect(row,null,parts)
+  }
+  const best = hits[0]?.tier
+  const ready = usable()
+  const ranked = hits.filter(h => h.tier === best || h.decision.mode === 'steps')
+  ranked.sort((a,b) => Number(b.decision.mode==='steps') - Number(a.decision.mode==='steps') ||
+    b.score - a.score || b.weight - a.weight || a.name.length - b.name.length)
   const file = eventsFile(dir)
-  const cards = hits.slice(0, limit).map(hit => {
-    const card = { card: hit.name, trigger: hit.trigger, anchors: hit.anchors }
-    /* 有流程/验券才带字段：老卡不受影响，命中体积也不会涨。 */
+  const cards = ranked.slice(0, limit).map(hit => {
+    const applicability = applicabilitySummary(hit.raw)
+    const reasons = [...new Set([...(applicability.reasons ?? []), ...(hit.decision.reasons ?? [])])]
+    if (reasons.length) {
+      applicability.reasons = reasons
+      applicability.status = 'needs-review'
+    }
+    const card = { card: hit.name, applicability, mode: hit.decision.mode }
+    if (hit.decision.missingPrerequisites?.length) card.missingPrerequisites = hit.decision.missingPrerequisites
+    if (hit.pieces) card.fragments = hit.pieces
+    if (hit.tier !== 'exact') {
+      card.matched = hit.matched
+      card.missing = words.filter(word => !hit.matched.includes(word))
+    }
+    if (hit.decision.mode !== 'steps') return card
     if (hit.flow.length) card.flow = hit.flow
     if (hit.checks.length) card.checks = hit.checks
     /* 声明了脚本才带字段；exists=false 说明卡和脚本已经脱节。 */
@@ -658,21 +812,23 @@ export function findCards(dir, keyword, limit = 5, backend) {
   })
   const hasFlow = cards.some(card => Array.isArray(card.flow))
   return {
-    total: hits.length,
+    total: ranked.length,
     shown: cards.length,
     cards,
-    hint: cards.some(c=>c.verdict!=='ok') ? '可疑卡先核对前提，不直接执行。' : hits.length
-      ? (hasFlow
-        ? '照着 flow 一步步做，checks 全过再调 proc_report 记结果'
-        : '命中就挑一张打开照做；做完调 proc_report 记结果')
-      : '卡库没覆盖这个词：自己解决，收尾把新坑整理成卡',
+    hint: !ranked.length ? '未命中：换用更多、更短的 tag（动作词/对象词/报错词/命令名/别名，数量不限）或拆开后重查一次，别用整句或占位符；不代表库中没有相关卡。'
+      : (cards[0]?.fragments ? '自动拆词补查，仅为低置信度候选，先核对适用范围。' : ranked[0].tier==='partial' ? '部分匹配，先核对适用范围。' : '')
+        + (!ready ? '没有适用于当前环境的可靠候选，仅列待核对摘要。' : '')
+        + (cards.some(c=>c.verdict && c.verdict!=='ok') ? '可疑卡先核对前提，不直接执行。' : '')
+        + (hasFlow ? '命中带 flow / checks 的适用卡必须核对并照做；不采用用 proc_report skip 写原因。' : '按需读取相关卡。')
+        + '实际采用后再调 proc_report。',
   }
 }
 
 const FIND_SCHEMA = {
   type: 'object',
   properties: {
-    keyword: { type: 'string', description: '任务词，空格分隔多个（功能名 / 报错词 / 包名 / 现象词）' },
+    targetPath: { type:'string', description:'目标工程目录或文件，限工作区内；多栈仓库请指定' },
+    keyword: { type: 'string', description: '任务词：多个短 tag，空格分隔，不限制数量（动作词 / 对象词 / 报错词 / 命令名 / 别名；命中类型越多越相关）；别写整句或带 <> 的占位符' },
     limit: { type: 'number', description: '最多返回几张，默认 5，上限 20' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
   },
@@ -680,22 +836,33 @@ const FIND_SCHEMA = {
   additionalProperties: false,
 }
 
+export function searchProfile(ctx, agent, project, target, step) {
+  const profile = projectProfile(project,target)
+  let tools = []
+  try {
+    const available = step?.declarations ?? (agent && ctx.get?.('tools')?.getAll(agent)) ?? []
+    tools = available.map(t=>t.name.toLowerCase()).sort()
+  } catch { /* unavailable root */ }
+  return {...profile, tools}
+}
+
 export function registerFindTool(ctx, backend) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
   const tool = {
     name: 'proc_find',
-    description: 'Find procedure cards by task words. Returns only card name + trigger + anchors (never the full text), '
-      + 'Use for specific development issues, not casual conversation. Reuse results until the issue changes or recurs.',
+    description: '每一轮用户消息开工前先查当前阶段的经验，没有例外。需求核对、代码实现、测试或实机验证前主动查；新阻塞或反复失败时在重试前查现象词；同阶段同题复用。'
+      + 'keyword 用多个短 tag（动作词/对象词/报错词/命令名/别名，空格分隔，不限制数量；命中类型越多越相关），别写整句或占位符。返回候选摘要，不含全文；零候选时自动尝试中文拆词，fragments 为低置信度片段。',
     parameters: FIND_SCHEMA,
-    output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
+    output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
       const keyword = String(args.keyword || '').trim()
       if (!keyword) throw new Error('proc_find 需要 keyword（任务词）')
       const project = reportDir(ctx, exec, args.projectPath)
       const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
       const limit = Math.max(1, Math.min(Number(args.limit) || 5, 20))
-      const load = () => findCards(dir, keyword, limit, backend)
-      return backend?.retrieve ? backend.retrieve(project,exec,keyword,limit,load) : load()
+      const profile = searchProfile(ctx,exec?.agent,project,args.targetPath,exec?.toolStep)
+      const load = () => findCards(dir, keyword, limit, backend,profile)
+      return backend?.retrieve ? backend.retrieve(project,exec,keyword,limit,load,profile) : load()
     },
   }
   let off = null

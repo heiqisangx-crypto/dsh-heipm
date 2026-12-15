@@ -13,13 +13,13 @@ export function createRetrieval(db,ledger) {
     (SELECT max(seq) FROM usage_event WHERE project=? AND session=? AND unit=? AND outcome='error') AS failed
     FROM catalog_clock WHERE singleton=1`)
   const cache = new Map()
-  function retrieve(project,exec,keyword,limit,load) {
+  function retrieve(project,exec,keyword,limit,load,profile) {
     const session = String(exec?.agent?.id ?? '')
     if (!session) return load()
     const {unit} = ledger.scope(project,session)
     const {tick,failed} = stamp.get(project,session,unit)
     const scope = JSON.stringify([project,session])
-    const key = createHash('sha256').update(JSON.stringify([unit,keyword.toLowerCase(),limit,tick,failed])).digest('hex')
+    const key = createHash('sha256').update(JSON.stringify([unit,keyword.toLowerCase(),limit,tick,failed,profile])).digest('hex')
     const prev = cache.get(scope)
     if (prev?.key===key) return structuredClone(prev.value)
     const value = load()

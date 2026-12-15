@@ -30,12 +30,13 @@ window.__ModuleLoader__.load({
   [data-step-process]:has(.hm-proc-shelf,.hm-proc-active)>:first-child:not([data-step-process-body]){display:none!important}
   [data-step-process-body]:has(.hm-proc-shelf,.hm-proc-active){max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto}
   .hm-proc-shelf{align-items:center;align-self:flex-start;background:color-mix(in srgb, var(--hm-line, #94a3b8) 7%, transparent);border:1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 28%, transparent);border-radius:var(--hm-radius, 10px);display:inline-flex;flex-wrap:wrap;gap:2px;margin:2px 0 6px;max-width:100%;padding:3px 6px}
-  .hm-proc-step{align-items:center;appearance:none;background:transparent;border:0;border-radius:9px;box-sizing:border-box;color:var(--hm-dim, #a8adb8);cursor:pointer;display:inline-flex;height:32px;justify-content:center;line-height:1;padding:0;width:32px}
+  .hm-proc-step{align-items:center;appearance:none;background:transparent;border:0;border-radius:9px;box-sizing:border-box;color:var(--hm-dim, #a8adb8);cursor:pointer;display:inline-flex;height:32px;justify-content:center;line-height:1;padding:0;position:relative;width:32px}
   .hm-proc-step:hover{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 18%, transparent);color:var(--hm-accent, #ff9f43)}
   .hm-proc-step[aria-expanded="true"]{background:color-mix(in srgb, var(--hm-accent, #ff9f43) 22%, transparent);color:var(--hm-accent, #ff9f43)}
   .hm-proc-step svg{display:block;fill:currentColor;height:19px;width:19px}
   .hm-proc-step[data-hm-proc-running="true"]{color:var(--hm-accent, #ff9f43)}
   .hm-proc-step[data-hm-proc-running="true"] svg{display:none}
+  .hm-proc-step[data-hm-proc-count]::after{content:attr(data-hm-proc-count);position:absolute;right:0;bottom:0;border-radius:5px;background:var(--hm-panel,#1b1f26);color:var(--hm-dim,#a8adb8);font-size:10px;line-height:12px;padding:0 2px;pointer-events:none}
   .hm-proc-spin{display:block;width:16px;height:16px;box-sizing:border-box;border-radius:999px;border:2px solid color-mix(in srgb, var(--hm-accent, #ff9f43) 30%, transparent);border-top-color:var(--hm-accent, #ff9f43);animation:hm-proc-spin .7s linear infinite}
   @keyframes hm-proc-spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion: reduce){.hm-proc-spin{animation-duration:2.4s}}
@@ -47,6 +48,7 @@ window.__ModuleLoader__.load({
   .hm-proc-toolbar[data-sliding],.hm-proc-toolbar[data-sliding]+.hm-proc-active{overflow:hidden!important;min-height:0!important}
   .hm-proc-active [data-hm-proc-heading]:is([aria-expanded="true"],:has(> button[aria-expanded="true"])){display:none!important}
   .hm-proc-active [data-disclosure-header]:has(> [data-hm-proc-heading]:only-child[aria-expanded="true"]){display:none!important}
+  .hm-proc-active [data-program-call] [data-hm-proc-heading]{display:none!important}
   .hm-proc-title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
   .hm-proc-meta{max-width:25%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--hm-dim, #a8adb8);font-size:12px}
   @media(max-width:540px){.hm-proc-meta{display:none}}
@@ -146,7 +148,10 @@ window.__ModuleLoader__.load({
 
   /* 图标直接借宿主的：行标题前方那个 svg；借不到才画一个自己的。 */
   /* 只借「行首图标」：宿主展开时 leading 里只剩收起箭头，不能当图标用。 */
+  /* 展开态拿不到图标时沿用同一 flowKey 上次借到的那个：重建不会把它冲成兜底菱形。 */
+  const PROC_LAST_ICON = typeof Map === 'function' ? new Map() : null
   function rowIcon(row, doc) {
+    const key = row.getAttribute('data-chat-flow-key')
     const leading = row.querySelector('[class*="_leading"]')
     const svgs = leading ? leading.querySelectorAll('svg') : []
     const toggle = row.querySelector('[data-disclosure-row][aria-expanded]')
@@ -158,8 +163,11 @@ window.__ModuleLoader__.load({
     if (host && typeof host.cloneNode === 'function') {
       const clone = host.cloneNode(true)
       clone.setAttribute('aria-hidden', 'true')
+      if (PROC_LAST_ICON && key) PROC_LAST_ICON.set(key, clone)
       return clone
     }
+    const cached = PROC_LAST_ICON && key ? PROC_LAST_ICON.get(key) : null
+    if (cached && typeof cached.cloneNode === 'function') return cached.cloneNode(true)
     const kind = row.getAttribute('data-chat-flow-kind')
     const path = kind === 'tool-call'
       ? 'M8 2.4l5.6 5.6L8 13.6 2.4 8z'
@@ -171,6 +179,14 @@ window.__ModuleLoader__.load({
     const label = row.querySelector(HOST_CONTRACT.rowDisclosure)
     const text = label ? label.textContent : row.textContent
     return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  }
+
+  /* 批量调用（程序调用）的子调用数：宿主头部的 ×N 文案。 */
+  function rowBatchCount(row) {
+    const heading = row.querySelector(HOST_CONTRACT.rowDisclosure)
+    if (!heading || !heading.closest('[data-program-call]')) return 0
+    const found = /×\s*(\d+)/.exec(heading.textContent || '')
+    return found ? Number(found[1]) : 0
   }
 
   // 只处理工具栏取标题的那一行，正文里的折叠控件不参与。
@@ -186,10 +202,14 @@ window.__ModuleLoader__.load({
     if (!hasBody) heading?.removeAttribute('data-hm-proc-heading')
     const toggle = heading?.hasAttribute('aria-expanded') ? heading
       : heading?.querySelector(':scope > button[aria-expanded]') || row.querySelector('[data-sample][aria-expanded]')
-    if (!toggle) return
-    if (!state.visited.has(toggle)) {
-      state.visited.add(toggle)
-      if (toggle.getAttribute('aria-expanded') === 'false') toggle.click?.()
+    if (toggle) {
+      if (!state.visited.has(toggle)) {
+        state.visited.add(toggle)
+        if (toggle.getAttribute('aria-expanded') === 'false') toggle.click?.()
+      }
+    } else if (!heading?.closest('[data-program-call]')) {
+      /* 程序调用的 verbose 头部本来就不带 aria-expanded，仍要标记它好藏掉重复标题。 */
+      return
     }
     if (hasBody && !heading.hasAttribute('data-hm-proc-heading')) {
       heading.setAttribute('data-hm-proc-heading', '')
@@ -434,6 +454,26 @@ window.__ModuleLoader__.load({
     if (running) button.appendChild(stepSpinner(doc))
   }
 
+  /* 行内一变 cache 就失效：标题、×N 和宿主图标谁变了换谁。 */
+  function syncStepDetails(button, entry, doc) {
+    if (button.title !== entry.title) {
+      button.title = entry.title
+      button.setAttribute('aria-label', entry.title)
+    }
+    const count = entry.count > 1 ? '×' + entry.count : ''
+    if (count) {
+      if (button.getAttribute('data-hm-proc-count') !== count) button.setAttribute('data-hm-proc-count', count)
+    } else if (button.hasAttribute('data-hm-proc-count')) button.removeAttribute('data-hm-proc-count')
+    if (!entry.icon || button._hmProcIcon === entry.icon) return
+    const old = button.querySelector('svg')
+    const next = entry.icon.cloneNode(true)
+    if (old) {
+      button.insertBefore(next, old)
+      old.remove()
+    } else button.insertBefore(next, button.children[0] ?? null)
+    button._hmProcIcon = entry.icon
+  }
+
   function shelfButton(row, doc, state) {
     const button = doc.createElement('button')
     button.type = 'button'
@@ -564,7 +604,11 @@ window.__ModuleLoader__.load({
     const info = rows.map(row => {
       if (!cache.has(row)) {
         const role = classifyFlowRow(describeFlowRow(row))
-        cache.set(row, { role, running: isRunningStep(row), title: role === 'process' ? rowSummary(row) || '过程' : '' })
+        const process = role === 'process'
+        cache.set(row, {
+          role, running: isRunningStep(row), title: process ? rowSummary(row) || '过程' : '',
+          icon: process ? rowIcon(row, doc) : null, count: process ? rowBatchCount(row) : 0,
+        })
       }
       return cache.get(row)
     })
@@ -592,12 +636,9 @@ window.__ModuleLoader__.load({
     for (const row of state.steps) {
       const button = state.buttons.get(flowKey(row))
       if (!button) continue
-      const { running, title } = cache.get(row)
-      syncStepRunning(button, running, doc)
-      if (button.title !== title) {
-        button.title = title
-        button.setAttribute('aria-label', title)
-      }
+      const entry = cache.get(row)
+      syncStepRunning(button, entry.running, doc)
+      syncStepDetails(button, entry, doc)
     }
     syncTurn(state, rows, roles, running)
   }

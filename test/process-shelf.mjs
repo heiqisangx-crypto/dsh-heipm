@@ -194,10 +194,19 @@ class Element extends EventTarget {
   matches(selector) {
     return selector.split(/,\s*/).some(s => s.split(/(?=\[)/).every(part => {
       if (part.startsWith('.')) return this.classList.contains(part.slice(1))
-      const attr = part.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/)
+      const attr = part.match(/^\[([\w-]+)(?:(\*?=)"([^"]*)")?\]$/)
       if (!attr) return this.tagName === part.toUpperCase()
-      return attr[2] == null ? this.hasAttribute(attr[1]) : this.getAttribute(attr[1]) === attr[2]
+      if (attr[2] === '*=') return String(this.getAttribute(attr[1]) || '').includes(attr[3])
+      return attr[2] == null ? this.hasAttribute(attr[1]) : this.getAttribute(attr[1]) === attr[3]
     }))
+  }
+  cloneNode(deep) {
+    const copy = new Element(this.tagName)
+    copy.className = this.className
+    copy.attrs = new Map(this.attrs)
+    copy.text = this.text
+    if (deep) for (const child of this.children) copy.appendChild(child.cloneNode(true))
+    return copy
   }
   closest(s) { return this.matches(s) ? this : this.parentNode?.closest(s) ?? null }
   querySelectorAll(s) { return this.children.flatMap(c => [...(c.matches(s) ? [c] : []), ...c.querySelectorAll(s)]) }
@@ -347,5 +356,59 @@ stop()
 assert.ok(slides.at(-1).cancelled)
 assert.ok(!flow.querySelector('.hm-proc-shelf,.hm-proc-toolbar,.hm-proc-grip,.hm-proc-row,.hm-proc-active'))
 ok('teardown removes controls and restores all original rows')
+
+// —— 展开态重建：沿用同一 flowKey 上次借到的宿主图标，不回退兜底菱形 ——
+for (const child of [...flow.children]) child.remove()
+const iconRow = addRow('icon-a')
+const iconLeading = iconRow.appendChild(new Element('span'))
+iconLeading.setAttribute('class', 'WnIAvG_leading')
+const hostSvg = iconLeading.appendChild(new Element('svg'))
+hostSvg.appendChild(new Element('path')).setAttribute('d', 'M1 2h2v2z')
+iconLeading.appendChild(new Element('svg'))
+const iconToggle = iconRow.appendChild(new Element('div'))
+iconToggle.setAttribute('data-disclosure-row', '')
+iconToggle.setAttribute('aria-expanded', 'false')
+const stopIcons = t.createProcessShelf()
+let iconStep = flow.querySelector('.hm-proc-step')
+assert.equal(iconStep.querySelector('svg').querySelector('path').getAttribute('d'), 'M1 2h2v2z')
+hostSvg.remove()
+iconToggle.setAttribute('aria-expanded', 'true')
+addRow('icon-b'); rescan()
+iconStep = flow.querySelector('.hm-proc-step')
+assert.equal(iconStep.querySelector('svg').querySelector('path').getAttribute('d'), 'M1 2h2v2z',
+  'expanded row keeps the last host icon')
+ok('an expanded row rebuilt while running reuses its last host icon, not the fallback diamond')
+stopIcons()
+
+// —— 批量调用（ProgramCallRow）：×N 徽标、活动图标刷新、不重复标题 ——
+for (const child of [...flow.children]) child.remove()
+const batchRow = addRow('batch-a')
+const batchProgram = batchRow.appendChild(new Element('div'))
+batchProgram.setAttribute('data-program-call', 'cua_run_code')
+const batchHeader = batchProgram.appendChild(new Element('div'))
+batchHeader.setAttribute('data-disclosure-header', '')
+const batchHeading = batchHeader.appendChild(new Element('div'))
+batchHeading.setAttribute('data-disclosure-row', '')
+const batchLeading = batchHeading.appendChild(new Element('span'))
+batchLeading.setAttribute('class', 'X_leading')
+const batchSvg = batchLeading.appendChild(new Element('svg'))
+const batchPath = batchSvg.appendChild(new Element('path'))
+batchPath.setAttribute('d', 'M3 3h2v2z')
+batchHeading.appendChild(new Element('span')).textContent = '操作电脑×3 批量操作'
+batchProgram.appendChild(new Element('div'))
+const stopBatch = t.createProcessShelf()
+let batchStep = flow.querySelector('.hm-proc-step')
+assert.equal(batchStep.getAttribute('data-hm-proc-count'), '×3')
+assert.ok(t.PROCESS_SHELF_CSS.includes('data-hm-proc-count'))
+assert.equal(batchStep.querySelector('svg').querySelector('path').getAttribute('d'), 'M3 3h2v2z')
+batchPath.setAttribute('d', 'M4 4h2v2z'); rescan()
+batchStep = flow.querySelector('.hm-proc-step')
+assert.equal(batchStep.querySelector('svg').querySelector('path').getAttribute('d'), 'M4 4h2v2z',
+  'host activity change refreshes the shelf icon')
+batchStep.click()
+assert.ok(batchHeading.hasAttribute('data-hm-proc-heading'), 'program call header is marked as heading')
+assert.ok(t.PROCESS_SHELF_CSS.includes('[data-program-call] [data-hm-proc-heading]'))
+ok('a batch call shows a ×N badge, follows host icon changes, and hides its duplicate header')
+stopBatch()
 
 if (failed) process.exitCode = 1

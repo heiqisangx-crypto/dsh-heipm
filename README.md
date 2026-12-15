@@ -40,7 +40,7 @@ DSH 的能力大多活在会话里，会话一关就散了。这个插件把它�
 
 ## 经验流程的来源与参考
 
-**经验流程并非本插件原创**：提示词、知识卡格式（`INDEX.template.md` / `card-template.md` / `CLASSIFY.md`）以及「开工前按任务词定向查卡」这条约定，来自 [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures)。本仓库做的是把它搬进面板、收编到 `.dsh/dsh-heipm/procedures/`，再按本插件的数据契约重新接线。
+**经验流程并非本插件原创**：提示词、知识卡格式（`templates/card-template.md`）以及「开工前按任务词定向查卡」这条约定，来自 [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures)。本仓库做的是把它搬进面板、把卡片改存到全局 SQLite 知识库，再按本插件的数据契约重新接线。
 
 **中文思考同样不是本插件原创**：提示词文本来自 [dsh-thinking-language](https://github.com/liangzz1998/dsh-thinking-language)（MIT，Copyright (c) liangzz1998）。本仓库只把它收编成默认关闭的 `thinking/` 子插件，去掉可配项，只保留原文那一句要求。
 
@@ -82,7 +82,7 @@ test/                    零依赖测试
 
 ## 安装
 
-源码包版本 **`1.1.0`**。插件要求 DSH `>=0.2.2-rc.1 <0.3.0-0 || 0.3.0-rc.1`，Node `^22.19 || >=24`。自行安装 Node 时还须满足宿主要求。
+源码包版本 **`1.1.0`**。插件要求 DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`，Node `^22.19 || >=24`。自行安装 Node 时还须满足宿主要求。
 
 **从 npm 安装**（获取注册表的 `latest`，不一定包含当前源码的修复）：
 
@@ -217,7 +217,7 @@ npm test
 
 ## 兼容性
 
-- DSH 和 Node 范围见[安装](#安装)；Cordis `~4.1.0 || ~4.2.0`。对 DSH 0.3 系列仅声明支持 `0.3.0-rc.1`。
+- DSH 和 Node 范围见[安装](#安装)；Cordis `~4.1.0 || ~4.2.0`。对 DSH 0.3 系列声明支持 `>=0.3.0-rc.1 <0.4.0-0`。
 - 客户端插件依赖 `slots`、`locale`、`workspaces` 服务；样式设置页依赖 `settings.section` 槽位；右键菜单依赖侧边栏工作区行的 `data-row-key`。
 - 过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
 - 所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)；DSH 升级后按该文档逐项核对。

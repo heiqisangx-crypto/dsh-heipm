@@ -7,7 +7,8 @@ whenToUse: 用户要开始或继续做任务清单里的某一条、说某条做
 # quest-list（任务清单）
 
 > **触发**：开始/继续做某条、报告做完、给出验收结论、提出「新需求」时。
-> **存储**：任务清单存在项目下的 `.dsh/dsh-heipm/quest.db`（SQLite），**不要再读写任何 Markdown 清单文件**。
+> **存储**：项目需求和开发任务统一通过 `quest_read`、`quest_write` 管理，存储在项目下的 `.dsh/dsh-heipm/quest.db`（SQLite）。
+> **范围**：禁止读写旧版 Markdown 任务清单。独立的 Bug 登记表（`buglist.md`）不受此限制，可正常读写和维护。
 
 ## 三步状态流转（必须，不许跳步）
 

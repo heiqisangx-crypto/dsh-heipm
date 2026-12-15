@@ -41,29 +41,41 @@ export function createLedger(db) {
   }
   function bind(project,session,unit,turn) {
     if (!project || !session || !unit || !Number.isSafeInteger(turn) || turn<0) throw new Error('Invalid work scope')
+    const prev = scope(project,session)
+    if (prev.turn===turn && prev.unit!==unit && db.prepare(`SELECT 1 FROM usage_event
+      WHERE project=? AND session=? AND unit=? AND turn=? AND kind='read' LIMIT 1`)
+      .get(project,session,prev.unit,turn)) {
+      event(project,{agent:{id:session}},'unit-end')
+    }
     db.prepare(`INSERT INTO work_scope VALUES(?,?,?,?) ON CONFLICT(project,session) DO UPDATE SET
       unit=excluded.unit,turn=excluded.turn`).run(project,session,unit,turn)
   }
-  function event(project,exec,kind,info={}) {
+  function event(project,exec,kind,info={},originUnit) {
     const session = String(exec?.agent?.id ?? '')
     if (!session) return false
     const {unit,turn} = scope(project,session)
     const call = String(exec.callId ?? randomUUID())
-    return add.run(project,session,unit,turn,call,String(exec.rootCallId ?? call),String(exec.name ?? kind),kind,
+    return add.run(project,session,originUnit ?? unit,turn,call,String(exec.rootCallId ?? call),String(exec.name ?? kind),kind,
       info.id ?? '',info.rev ?? null,info.outcome ?? null,info.baseline ?? null,info.steps ?? null,
       Number(info.perfect === true),String(info.reason ?? '')).changes===1
   }
   function summary(project,unit) {
     return db.prepare('SELECT * FROM usage_summary WHERE project=? AND unit=? ORDER BY session,card,rev').all(project,unit)
   }
-  function task(project,exec,{id,state}) {
-    if (!/^r\d+-i\d+$/.test(id) || !['open','running','awaiting','done'].includes(state)) return
+  function task(project,exec,{id,ids,state}) {
+    const targets = ids ?? [id]
+    if (!targets.every(target=>/^r\d+-i\d+$/.test(target)) || !['open','running','awaiting','done'].includes(state)) return
     const session = String(exec.agent.id)
     transaction(db,()=>{
       const {turn} = scope(project,session)
-      const changed = db.prepare(`INSERT INTO task_signal(project,session,call,target,state,turn)
-        VALUES(?,?,?,?,?,?) ON CONFLICT(project,session,call) DO NOTHING`).run(project,session,String(exec.callId),id,state,turn)
-      if (!changed.changes) return
+      const insert = db.prepare(`INSERT INTO task_signal(project,session,call,target,state,turn)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(project,session,call) DO NOTHING`)
+      let changed = 0
+      for (const target of targets) {
+        const call = ids ? JSON.stringify([exec.callId,target]) : String(exec.callId)
+        changed += insert.run(project,session,call,target,state,turn).changes
+      }
+      if (!changed) return
       const active = db.prepare(`SELECT target FROM task_signal s WHERE project=? AND session=? AND state='running'
         AND NOT EXISTS(SELECT 1 FROM task_signal t WHERE t.project=s.project AND t.target=s.target AND t.seq>s.seq)`)
         .all(project,session)
@@ -72,16 +84,44 @@ export function createLedger(db) {
       bind(project,session,unit,turn)
     })
   }
-  function measuredSteps(project,exec,row) {
+  function measuredSteps(project,exec,row,originUnit,reading) {
     const session = String(exec?.agent?.id ?? '')
     if (!session) return null
-    const {unit} = scope(project,session)
-    const window = db.prepare(`SELECT kind,card,rev FROM usage_event WHERE project=? AND session=? AND unit=?
-      AND seq>coalesce((SELECT max(seq) FROM usage_event WHERE project=? AND session=? AND unit=?
-        AND kind IN ('report','find')),0) ORDER BY seq`).all(project,session,unit,project,session,unit)
+    const unit = originUnit ?? scope(project,session).unit
+    // Anchor to the outstanding read, not the later feedback turn.
+    const anchor = db.prepare(`SELECT seq,turn,kind FROM usage_event
+      WHERE project=? AND session=? AND unit=? AND card=? AND rev=?
+        AND (? IS NULL OR seq=?) AND kind IN ('read','report','skip') ORDER BY seq DESC LIMIT 1`)
+      .get(project,session,unit,row.id,row.rev,reading ?? null,reading ?? null)
+    if (anchor?.kind!=='read') return null
+    const events = db.prepare(`SELECT seq,unit,kind,card,rev FROM usage_event
+      WHERE project=? AND session=? AND turn=? AND seq NOT IN (SELECT event FROM late_feedback)
+        AND seq>coalesce((SELECT max(boundary) FROM reviews WHERE project=? AND unit=? AND boundary<?),0)
+        AND seq<=coalesce((SELECT min(boundary) FROM reviews WHERE project=? AND unit=? AND boundary>=?),seq)
+      ORDER BY seq`).all(project,session,anchor.turn,project,unit,anchor.seq,project,unit,anchor.seq)
+    const boundary = e=>e.unit===unit ? ['find','report','unit-end'].includes(e.kind) : !['report','skip'].includes(e.kind)
+    const start = events.findLastIndex(e=>e.seq<anchor.seq && boundary(e)) + 1
+    const end = events.findIndex(e=>e.seq>anchor.seq && boundary(e))
+    const window = events.slice(start,end<0 ? undefined : end)
     const reads = window.filter(r=>r.kind==='read')
     if (!reads.length || reads.some(r=>r.card!==row.id || r.rev!==row.rev)) return null
     return window.slice(window.indexOf(reads[0])+1).filter(r=>r.kind==='step').length || null
   }
-  return {scope,bind,event,summary,task,measuredSteps}
+  function pending(project,exec,range='unit') {
+    const session = String(exec?.agent?.id ?? '')
+    if (!session) throw new Error('核对经验需要当前会话')
+    const {unit} = scope(project,session)
+    return db.prepare(`WITH latest AS (
+      SELECT e.unit,e.card,e.rev,max(e.seq) AS seq,coalesce(f.review,(
+        SELECT r.seq FROM reviews r WHERE r.project=e.project AND r.unit=e.unit AND r.boundary>=e.seq
+        ORDER BY r.boundary LIMIT 1)) AS reviewId
+      FROM usage_event e LEFT JOIN late_feedback f ON f.event=e.seq
+      WHERE e.project=? AND e.session=? AND (? OR e.unit=?) AND e.kind IN ('read','report','skip')
+      GROUP BY e.unit,e.card,e.rev,reviewId)
+      SELECT e.seq AS readSeq,v.name AS card,e.rev,e.card AS id,e.unit,e.turn AS originTurn,l.reviewId AS review FROM latest l
+      JOIN usage_event e ON e.seq=l.seq JOIN versions v ON v.id=e.card AND v.rev=e.rev
+      WHERE e.kind='read' AND v.shared=1
+      ORDER BY e.unit=? DESC,e.seq`).all(project,session,Number(range==='session'),unit,unit)
+  }
+  return {scope,bind,event,summary,task,measuredSteps,pending}
 }

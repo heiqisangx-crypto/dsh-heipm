@@ -297,18 +297,13 @@ const globals = [
   { id: 'dsh', label: 'DSH 全局', path: 'C:/Users/x/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', files: [] },
   { id: 'shared', label: '共享全局', path: 'C:/Users/x/.agents/AGENTS.md', displayPath: '~/.agents/AGENTS.md', files: [] },
 ]
-const templates = [
-  { name: 'INDEX.template.md', role: 'index', exists: false, builtIn: true, displayPath: 'D:/demo/.dsh/dsh-heipm/procedures/INDEX.template.md' },
-  { name: 'card-template.md', role: 'template', exists: false, builtIn: true, displayPath: 'D:/demo/.dsh/dsh-heipm/procedures/card-template.md' },
-  { name: 'CLASSIFY.md', role: 'classify', exists: false, builtIn: true, displayPath: 'D:/demo/.dsh/dsh-heipm/procedures/CLASSIFY.md' },
-]
 const questProject = {
   id: 'p5',
   title: 'demo-quest',
   path: 'D:/demo-quest',
   displayPath: 'D:/demo-quest',
   directories: [],
-  inventory: { skills: { roots: ['.dsh/skills'], items: [] }, procedures: { roots: [], dir: '', items: [], templates: [], missing: [] } },
+  inventory: { skills: { roots: ['.dsh/skills'], items: [] }, procedures: { roots: [], dir: '', items: [] } },
 }
 const questDoneProject = { ...questProject, id: 'p6', title: 'demo-quest-done', path: 'D:/demo-quest-done', displayPath: 'D:/demo-quest-done' }
 const questRunningProject = { ...questProject, id: 'p7', title: 'demo-quest-running', path: 'D:/demo-quest-running', displayPath: 'D:/demo-quest-running' }
@@ -324,8 +319,6 @@ const project = {
       roots: ['procedures'],
       dir: 'D:/demo/.dsh/dsh-heipm/procedures',
       items: [],
-      templates,
-      missing: ['INDEX.template.md', 'card-template.md', 'CLASSIFY.md'],
     },
   },
 }
@@ -376,8 +369,6 @@ const projectWithProcedures = {
         tooLarge: false,
         content: '# 无分类',
       }],
-      templates: templates.map(entry => ({ ...entry, exists: true })),
-      missing: [],
     },
   },
 }
@@ -428,8 +419,6 @@ const projectWithLegacy = {
         tooLarge: false,
         content: '# inbox',
       }],
-      templates,
-      missing: ['INDEX.template.md', 'card-template.md', 'CLASSIFY.md'],
       legacy: [
         { name: '工具-老卡.md', root: 'procedures', path: 'D:/demo/procedures/工具-老卡.md', displayPath: 'D:/demo/procedures/工具-老卡.md' },
         { name: '_inbox.md', root: 'procedures', path: 'D:/demo/procedures/_inbox.md', displayPath: 'D:/demo/procedures/_inbox.md' },
@@ -465,10 +454,6 @@ const cases = [
   ['project+procedures', { projects: [project], globals: [] }, 'procedures', 'empty.procedures.title'],
   ['project+procedures+disabled', { projects: [project], globals: [], proceduresEnabled: false }, 'procedures',
     'section.constraints.title', 'section.procedures.title'],
-  ['project+procedures+setup', { projects: [project], globals: [], proceduresEnabled: true }, 'procedures', 'procedures.templates.title'],
-  ['project+procedures+setup-dir', { projects: [project], globals: [], proceduresEnabled: true }, 'procedures', '.dsh/dsh-heipm/procedures'],
-  ['project+procedures+setup-create-all', { projects: [project], globals: [], proceduresEnabled: true }, 'procedures',
-    'procedures.templates.createAll'],
   ['project+procedures+rows', { projects: [projectWithProcedures], globals: [] }, 'procedures', '42 B'],
   ['project+procedures+legacy', { projects: [projectWithLegacy], globals: [], proceduresEnabled: true }, 'procedures',
     'procedures.legacy.migrate'],

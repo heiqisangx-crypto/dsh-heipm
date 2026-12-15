@@ -1,4 +1,4 @@
-import { eventHealth } from './tools.js'
+import { applicabilitySummary, eventHealth } from './tools.js'
 import { defaultFile, deleteCard, insertVersion, lookupCard, sharedCards, transaction } from './store.js'
 import { createNotes } from './notes.js'
 import { createEditor } from './editor.js'
@@ -35,16 +35,32 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
       WHERE kind='event' AND id=? ORDER BY json_extract(text,'$.date'),rowid`).all(id) : []
     return eventHealth(old.concat(recent.all(id)),card)
   }
-  function report({ card, result, project, steps, reason, perfect }, exec) {
+  function report({ card, result, project, steps, reason, perfect, readSeq }, exec) {
     return transaction(db, () => {
       const receipt = exec?.agent?.id && exec.callId ? [project,String(exec.agent.id),String(exec.callId)] : null
       const replay = receipt && db.prepare('SELECT reply FROM report_receipt WHERE project=? AND session=? AND call=?').get(...receipt)
       if (replay) return JSON.parse(replay.reply)
+      function finish(reply) {
+        if (receipt) db.prepare('INSERT INTO report_receipt VALUES(?,?,?,?)').run(...receipt,JSON.stringify(reply))
+        return reply
+      }
+      const reads = exec?.agent?.id ? ledger.pending(project,exec,'session').filter(r=>r.card===card) : []
+      const origin = reads.find(r=>r.readSeq===readSeq)
+      if ((readSeq!=null || result==='skip') && !origin) throw new Error('阅读记录不存在或已处理，请重查 pending')
+      if (!origin && reads.some(r=>r.review || r.unit!==ledger.scope(project,String(exec.agent.id)).unit)) {
+        throw new Error('跨单元或验收后补报请传 pending 返回的 readSeq')
+      }
+      if (result==='skip') {
+        if (!ledger.event(project,exec,'skip',{...origin,outcome:'skip',reason},origin.unit)) throw new Error('未写入，请重查 pending')
+        acceptance.supplement(origin)
+        return finish({ok:true,card,result})
+      }
     const row = lookupCard(db,card)
     if (!row) throw new Error('卡库里没有这张卡：' + card)
+    if (origin && (row.id!==origin.id || row.rev!==origin.rev)) throw new Error('卡片已变更，请核对版本，不向新版归因')
     const meta = db.prepare("SELECT value FROM version_meta WHERE card_id=? AND rev=? AND key='首发步数'").get(row.id, row.rev)
     const baseline = meta && /^\d+$/.test(meta.value) ? Number(meta.value) : null
-      const actual = steps == null ? ledger.measuredSteps(project,exec,row) : Number.isFinite(Number(steps)) ? Number(steps) : null
+      const actual = steps == null ? ledger.measuredSteps(project,exec,row,origin?.unit,origin?.readSeq) : Number.isFinite(Number(steps)) ? Number(steps) : null
       const delta = actual == null || baseline == null ? null : actual - baseline
       let baselineUpdated = null
       if (result==='success' && Number.isSafeInteger(actual) && actual>0 && actual<baseline) {
@@ -53,12 +69,11 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
         insertVersion(db,{...row,body:renderCardMarkdown(card),reviewed:true})
         baselineUpdated = {from:baseline,to:actual}
       }
-      ledger.event(project,exec,'report',{id:row.id,rev:row.rev,outcome:result,baseline,steps:actual,perfect,reason})
+      const inserted = ledger.event(project,exec,'report',{id:row.id,rev:row.rev,outcome:result,baseline,steps:actual,perfect,reason},origin?.unit)
+      if (inserted) acceptance.supplement(origin)
       // Health lives in usage_event now, so the old reports trigger no longer invalidates retrieval.
       db.exec('UPDATE catalog_clock SET tick=tick+1 WHERE singleton=1')
-      const reply = {card,result,health:health(row.id,card),baseline,actual,delta,baselineUpdated}
-      if (receipt) db.prepare('INSERT INTO report_receipt VALUES(?,?,?,?)').run(...receipt,JSON.stringify(reply))
-      return reply
+      return finish({card,result,health:health(row.id,card),baseline,actual,delta,baselineUpdated})
     })
   }
   const notes = createNotes(db,directory)
@@ -83,6 +98,7 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
     const items = sharedCards(db).map(({id,rev,name,body})=>({
       id,version:rev,slug:name,name:name+'.md',path:`procedures:${id}`,displayPath:`SQLite · v${rev}`,
       role:'card',kind:'card',root:'global',size:Buffer.byteLength(body),exists:true,
+      applicability:applicabilitySummary(body),
       content:body,tooLarge:false,error:null,
     }))
     return {global:true,items,roots:['global'],dir:'global',dirDisplay:'SQLite',templates:[],missing:[],legacy:[]}
@@ -140,8 +156,8 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
   return {
     migration,
     ...notes, editCard, command:commandView(db,directory,notes), inventory, mutate, ledger,
-    retrieve, ...acceptance, weight:row=>ranking.get(row.id,row.rev)?.weight ?? 0,
-    search: keyword => searchCards(db, keyword),
+    retrieve, accept:acceptance.accept, resume:acceptance.resume, weight:row=>ranking.get(row.id,row.rev)?.weight ?? 0,
+    search: (keyword,cap) => searchCards(db, keyword,cap),
     fields: name => { const row = lookupCard(db, name); return row ? { id: row.id, rev: row.rev, card: readStructure(db, row) } : null },
     sync: { exportCards: (dir) => sync.exportCards(dir, sharedCards(db)), changes: sync.changes, apply: sync.applyChanges },
     lookup:name=>lookupCard(db,name),

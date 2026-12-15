@@ -28,9 +28,8 @@ export function searchCards(db, keyword, cap = CAP) {
   const [first, ...rest] = sets
   const ids = [...first].filter(id => rest.every(set => set.has(id))).slice(0, cap)
   if (!ids.length) return []
-  const placeholders = ids.map(() => '?').join(',')
   const rows = db.prepare(`SELECT v.id, v.rev, v.name, v.body FROM versions v JOIN cards c USING(id, rev)
-    WHERE c.deleted = 0 AND v.rev = c.rev AND v.shared = 1 AND v.id IN (${placeholders})`).all(...ids)
+    WHERE c.deleted = 0 AND v.rev = c.rev AND v.shared = 1 AND v.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids))
   const order = new Map(ids.map((id, index) => [id, index]))
   return rows.sort((a, b) => order.get(a.id) - order.get(b.id))
 }

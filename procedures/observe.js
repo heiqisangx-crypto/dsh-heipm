@@ -16,7 +16,15 @@ export function observeUsage(ctx, backend) {
     const args = exec.arguments ?? {}
     const project = reportDir(ctx,exec,exec.name.startsWith('proc_') || exec.name==='quest_write' ? args.projectPath : undefined)
     if (exec.name==='quest_write' && args.op==='set_state' && !result.isError && result.value?.ok) {
-      ledger.task(project,exec,result.value.result)
+      const receipt = result.value.result
+      if (Array.isArray(args.itemIds)) {
+        if (!receipt?.updated || !Array.isArray(receipt.failed)) return
+        const failed = new Set(receipt.failed.map(row=>row.id))
+        const ids = args.itemIds.map(String).filter(id=>!failed.has(id))
+        // The store counts repeated successful IDs before deduplication.
+        if (ids.length!==receipt.updated) return
+        ledger.task(project,exec,{ids:[...new Set(ids)],state:args.state})
+      } else if (receipt) ledger.task(project,exec,receipt)
       return
     }
     if (exec.name==='proc_find' && !result.isError) {
@@ -30,9 +38,9 @@ export function observeUsage(ctx, backend) {
     } else if (!/^(proc_|quest_|timeline_)/.test(exec.name) && !['run_code','multi_tool_use.parallel'].includes(exec.name)) {
       if (!ledger.event(project,exec,'step',{outcome:result.isError ? 'error' : 'ok'})) return
       const {unit} = ledger.scope(project,String(exec.agent.id))
-      const key = createHmac('sha256',salt).update(JSON.stringify([project,unit,exec.agent.id,exec.name,args])).digest('hex')
+       const key = createHmac('sha256',salt).update(JSON.stringify([project,unit,exec.agent.id,exec.name,args])).digest('hex')
       const root = exec.rootCallId ?? exec.callId
-      if (failures.has(key) && failures.get(key)!==root) ledger.event(project,exec,'retry')
+       if (failures.has(key) && failures.get(key)!==root) ledger.event(project,exec,'retry')
       if (result.isError) failures.set(key,root)
       else failures.delete(key)
       if (failures.size>256) failures.delete(failures.keys().next().value)

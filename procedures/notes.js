@@ -57,9 +57,11 @@ export function createNotes(db, directory) {
     const {id,item,items,duplicate,merged} = key
     const path = snapshot(project,kind,id,items)
     const out = {ok:true,duplicate,line:item.line,text:item.text}
-    if (kind!=='pit') return {...out,target:path,hint:'已记录在项目私有反馈中，路径为只读快照。'}
-    if (merged) Object.assign(out,{merged:true,hint:'与已有记录相似，未新增。'})
-    else if (items.length>30) out.hint='待整理超过 30 条，请先整理。'
+    if (kind!=='pit') return {...out,target:path,hint:'已记录在项目私有反馈中（待整理，不是知识卡）；要入卡须加载 procedures-writing，用 proc_card read→update 合并正文并在保存时消费此条。路径为只读快照。'}
+    const tip = 'inbox 只是待整理，不是知识卡；要入卡须加载 procedures-writing，用 proc_card read→update 合并正文并在保存时消费此条。'
+    if (merged) Object.assign(out,{merged:true,hint:'与已有记录相似，未新增。'+tip})
+    else if (items.length>30) out.hint='待整理超过 30 条，请先整理。'+tip
+    else out.hint=tip
     return {...out,path,pending:items.length}
   }
   function resolveNote(project,expected,version) {
