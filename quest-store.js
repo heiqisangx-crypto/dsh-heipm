@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 export const QUEST_DB_RELATIVE = '.dsh/dsh-heipm/quest.db'
 
-const STATES = ['open', 'running', 'awaiting', 'done']
+const STATES = ['open', 'running', 'awaiting', 'done', 'suspended']
 
 const SCHEMA = `
 -- 需求没有自己的 state：完成与否由叶子派生，库里只放事实。
@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS item (
   title          TEXT NOT NULL,
   state          TEXT NOT NULL DEFAULT 'open',
   evidence       TEXT NULL,
+  suspend_reason TEXT NULL,
+  suspended_at   TEXT NULL,
   sort           INTEGER NOT NULL,
   line_no        INTEGER,
   created_at     TEXT NOT NULL,
@@ -35,12 +37,20 @@ function now() {
   return new Date().toISOString()
 }
 
+/** 旧库补列：CREATE TABLE IF NOT EXISTS 不会给已有表加字段。 */
+function ensureSuspensionColumns(db) {
+  const columns = new Set(db.prepare('PRAGMA table_info(item)').all().map(column => column.name))
+  if (!columns.has('suspend_reason')) db.exec('ALTER TABLE item ADD COLUMN suspend_reason TEXT')
+  if (!columns.has('suspended_at')) db.exec('ALTER TABLE item ADD COLUMN suspended_at TEXT')
+}
+
 export function openQuestDb(file) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = DELETE')
   db.exec('PRAGMA busy_timeout = 5000')
   db.exec('PRAGMA foreign_keys = ON')
   db.exec(SCHEMA)
+  ensureSuspensionColumns(db)
   return db
 }
 
@@ -103,6 +113,8 @@ export function deriveState(db, itemId) {
   if (leaves.length && leaves.every(leaf => leaf.state === 'done')) return 'done'
   if (leaves.some(leaf => leaf.state === 'running')) return 'running'
   if (leaves.some(leaf => leaf.state === 'awaiting')) return 'awaiting'
+  if (leaves.some(leaf => leaf.state === 'open')) return 'open'
+  if (leaves.some(leaf => leaf.state === 'suspended')) return 'suspended'
   return 'open'
 }
 
@@ -116,6 +128,8 @@ function rollupRequirementState(db, requirementId) {
   if (leaves.every(entry => entry.state === 'done')) return 'done'
   if (leaves.some(entry => entry.state === 'running')) return 'running'
   if (leaves.some(entry => entry.state === 'awaiting')) return 'awaiting'
+  if (leaves.some(entry => entry.state === 'open')) return 'open'
+  if (leaves.some(entry => entry.state === 'suspended')) return 'suspended'
   return 'open'
 }
 
@@ -132,7 +146,7 @@ export function readTree(db) {
     byReq.get(item.requirement_id).push(item)
   }
   // counts 只数叶子：任何层级的中间节点都不重复计入。
-  const counts = { total: 0, open: 0, running: 0, awaiting: 0, done: 0 }
+  const counts = { total: 0, open: 0, running: 0, awaiting: 0, done: 0, suspended: 0 }
   const leafRows = db.prepare(`
     SELECT i.state AS state, COUNT(*) AS count FROM item i
     WHERE NOT EXISTS (SELECT 1 FROM item c WHERE c.parent_id = i.id)
@@ -149,10 +163,11 @@ export function readTree(db) {
     return rows.map(item => {
       const leaves = leavesOf(db, item.id)
       const done = leaves.filter(leaf => leaf.state === 'done').length
-      return {
+      const state = deriveState(db, item.id)
+      const out = {
         id: item.id,
         title: item.title,
-        state: deriveState(db, item.id),
+        state,
         evidence: item.evidence,
         sort: item.sort,
         leaves: leaves.length,
@@ -160,6 +175,12 @@ export function readTree(db) {
         nested: leaves.length > 1,
         children: build(requirementId, item.id),
       }
+      // 挂起原因和时间只属于被挂起的叶子，派生出的挂起不继承旧字段。
+      if (state === 'suspended' && !hasChildren(db, item.id)) {
+        out.suspendReason = item.suspend_reason ?? ''
+        out.suspendedAt = item.suspended_at ?? null
+      }
+      return out
     })
   }
 
@@ -255,17 +276,31 @@ export function addItems(db, requirementId, tree) {
   })
 }
 
-export function setItemState(db, itemId, state) {
+/** 挂起必须给原因；离开挂起时清空原因和时间。 */
+function suspensionReason(state, reason) {
+  if (state !== 'suspended') return null
+  const text = String(reason ?? '').trim()
+  if (!text) throw new Error('suspending a task requires a reason')
+  return text
+}
+
+export function setItemState(db, itemId, state, reason) {
   if (!STATES.includes(state)) throw new Error('Unknown task state: ' + state)
+  const suspendReason = suspensionReason(state, reason)
   return inTransaction(db, () => {
     const item = db.prepare('SELECT * FROM item WHERE id = ?').get(itemId)
     if (!item) throw new Error('Unknown item: ' + itemId)
     // 中间节点的状态由叶子派生：不允许手填，避免与事实打架。
     if (hasChildren(db, itemId)) throw new Error('A task with subtasks cannot be toggled here')
-    db.prepare('UPDATE item SET state = ?, updated_at = ? WHERE id = ?').run(state, now(), itemId)
+    const stamp = now()
+    const suspendedAt = state === 'suspended' ? stamp : null
+    db.prepare('UPDATE item SET state = ?, suspend_reason = ?, suspended_at = ?, updated_at = ? WHERE id = ?')
+      .run(state, suspendReason, suspendedAt, stamp, itemId)
     refreshRequirementState(db, item.requirement_id)
     bumpRevision(db)
-    return { id: itemId, state }
+    const result = { id: itemId, state }
+    if (state === 'suspended') Object.assign(result, { suspendReason, suspendedAt })
+    return result
   })
 }
 
@@ -281,9 +316,12 @@ export function setItemEvidence(db, itemId, evidence) {
 }
 
 /** 批量置状态：一次事务、一次 revision；未知 id 与中间节点跳过并进 failed。 */
-export function setItemsState(db, itemIds, state) {
+export function setItemsState(db, itemIds, state, reason) {
   if (!STATES.includes(state)) throw new Error('Unknown task state: ' + state)
+  const suspendReason = suspensionReason(state, reason)
   return inTransaction(db, () => {
+    const stamp = now()
+    const suspendedAt = state === 'suspended' ? stamp : null
     const failed = []
     const touched = new Set()
     let updated = 0
@@ -294,7 +332,8 @@ export function setItemsState(db, itemIds, state) {
         failed.push({ id: itemId, reason: 'A task with subtasks cannot be toggled here' })
         continue
       }
-      db.prepare('UPDATE item SET state = ?, updated_at = ? WHERE id = ?').run(state, now(), itemId)
+      db.prepare('UPDATE item SET state = ?, suspend_reason = ?, suspended_at = ?, updated_at = ? WHERE id = ?')
+        .run(state, suspendReason, suspendedAt, stamp, itemId)
       touched.add(item.requirement_id)
       updated += 1
     }

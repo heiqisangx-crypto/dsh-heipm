@@ -115,8 +115,15 @@ export function createEditor(db, notes, hooks = {}) {
     }
     const body = renderCardMarkdown(card)
     const base = row ? { ...row } : { name: name.trim() }
-    const saved = transaction(db, () => insertVersion(db, { ...base, body, source: project, reviewed: true }))
-    return { ...saved, field: 'card' }
+    const saved = transaction(db, () => {
+      const version = insertVersion(db, { ...base, body, source: project, reviewed: true })
+      if (input.feedbackSeq != null) {
+        if (typeof notes.resolveCardfix !== 'function') throw new Error('反馈归档不可用')
+        notes.resolveCardfix(project, input.feedbackSeq, version)
+      }
+      return version
+    })
+    return { ...saved, field: 'card', feedbackResolved: input.feedbackSeq != null }
   }
 
   // Only the agent-facing triage path; publishing still needs an explicit review flag.

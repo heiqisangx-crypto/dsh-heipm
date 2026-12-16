@@ -215,6 +215,27 @@ try {
   const cleared = await __test.setQuestState(ctx, { projectPath: workspace, itemId: target.id, state: 'done', version: running.version })
   check('quest toggle moves the task out of running', cleared.counts.running === 0, JSON.stringify(cleared.counts))
 
+  let suspendWithoutReason = false
+  try {
+    await __test.setQuestState(ctx, { projectPath: workspace, itemId: target.id, state: 'suspended', version: cleared.version })
+  } catch (error) {
+    suspendWithoutReason = error && error.statusCode === 400
+  }
+  check('quest suspend refuses a missing reason', suspendWithoutReason)
+  check('a rejected suspend does not bump the revision', (await __test.readQuestList(ctx, { projectPath: workspace })).version === cleared.version)
+  const paused = await __test.setQuestState(ctx, { projectPath: workspace, itemId: target.id, state: 'suspended', reason: ' 用户要求等排期 ', version: cleared.version })
+  const parked = paused.items[0].children[1]
+  check('a done task can be suspended from the panel', parked.state === 'suspended' && paused.items[0].state === 'suspended', JSON.stringify([parked, paused.items[0].state]))
+  check('panel suspension returns trimmed reason and server time', parked.suspendReason === '用户要求等排期' && typeof parked.suspendedAt === 'string' && !Number.isNaN(Date.parse(parked.suspendedAt)), JSON.stringify(parked))
+  check('panel suspension counts a leaf as suspended, not done', paused.counts.suspended === 1 && paused.counts.done === cleared.counts.done - 1, JSON.stringify(paused.counts))
+  const resumed = await __test.setQuestState(ctx, { projectPath: workspace, itemId: target.id, state: 'open', version: paused.version })
+  const awake = resumed.items[0].children[1]
+  check('restoring a suspended task from the panel returns it to open', awake.state === 'open' && awake.suspendReason === null && awake.suspendedAt === null, JSON.stringify(awake))
+  const accepted = []
+  const acceptCtx = { ...ctx, get: name => name === 'heipmProcedures' ? { backend: { accept: (project, unit, evidence) => accepted.push([project, unit, evidence]) } } : ctx.get(name) }
+  const confirmed = await __test.setQuestState(acceptCtx, { projectPath: workspace, itemId: target.id, state: 'done', version: resumed.version })
+  check('choosing done from any non-done panel state counts as acceptance', confirmed.items[0].children[1].state === 'done' && accepted.length === 1 && accepted[0][1] === 'task:' + target.id && accepted[0][2] === 'panel-confirmed', JSON.stringify(accepted))
+
   // 面板新增/删除：需求与子任务两个 kind，删除需求会带走子任务。
   const createdReq = await __test.createQuestNode(ctx, { projectPath: workspace, kind: 'req', title: '面板新增的需求' })
   const createdId = createdReq.items[createdReq.items.length - 1].id

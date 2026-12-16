@@ -301,6 +301,7 @@ const REPORT_OUTPUT = {
     actual: { type: 'number' },
     delta: { type: 'number' },
     baselineUpdated: { type: 'object' },
+    stepsReason: { type: 'string' },
   },
 }
 
@@ -350,7 +351,9 @@ export function registerReportTool(ctx, backend) {
         const hit = /^>\s*\*\*首发步数\*\*[:：]\s*(\d+)/m.exec(text)
         if (hit) baseline = Number(hit[1])
       } catch {}
-      const actual = Number.isFinite(Number(args.steps)) ? Number(args.steps) : null
+      const reportedSteps = args.steps === undefined || args.steps === null ? null : Number(args.steps)
+      const actual = reportedSteps !== null && Number.isFinite(reportedSteps) ? reportedSteps : null
+      const stepsReason = reportedSteps === null ? '未计步：当前为文件模式，无法自动读取调用记录；请显式传 steps。' : null
       const delta = baseline !== null && actual !== null ? actual - baseline : null
       const file = recordReport(dir, {
         date: new Date().toISOString().slice(0, 10),
@@ -358,7 +361,7 @@ export function registerReportTool(ctx, backend) {
         project: path.basename(project),
         session: exec && exec.agent && exec.agent.id ? String(exec.agent.id) : '',
         result,
-        steps: Number.isFinite(Number(args.steps)) ? Number(args.steps) : null,
+        steps: actual,
         perfect: args.perfect === true,
         reason,
         note: '',
@@ -382,13 +385,14 @@ export function registerReportTool(ctx, backend) {
         } catch {}
       }
       const health = cardHealth(file, card)
-      return reportResult({card, result, health, baseline, actual, delta, baselineUpdated})
+      return reportResult({card, result, health, baseline, actual, delta, baselineUpdated, stepsReason})
     },
   }
-  function reportResult({card, result, health, baseline, actual, delta, baselineUpdated}) {
+  function reportResult({card, result, health, baseline, actual, delta, baselineUpdated, stepsReason}) {
       let hint = health.verdict === 'suspect'
         ? '这张卡最近连续失败 ' + health.streak + ' 次，已标为疑似失效：下个 agent 别再照抄，先把它修好。'
         : (health.verdict === 'worse' ? '这张卡最近让问题变大过，照做前先确认前提还成立。' : '')
+      if (stepsReason) hint = (hint ? hint + ' ' : '') + stepsReason
       if (delta !== null && baseline > 0 && actual > Math.round(baseline * 1.5)) {
         hint = (hint ? hint + ' ' : '')
           + '本次走了 ' + actual + ' 步，卡里基线是 ' + baseline + ' 步（多 ' + delta + '）。'
@@ -406,6 +410,7 @@ export function registerReportTool(ctx, backend) {
       if (actual !== null && actual !== undefined) out.actual = actual
       if (delta !== null && delta !== undefined) out.delta = delta
       if (baselineUpdated) out.baselineUpdated = baselineUpdated
+      if (stepsReason) out.stepsReason = stepsReason
       return out
   }
   let off = null
@@ -518,6 +523,7 @@ const INBOX_ADD_SCHEMA = {
     date: { type: 'string', description: '日期 YYYY-MM-DD，缺省今天' },
     kind: { type: 'string', enum: ['pit', 'cardfix', 'toolbug'], description: 'pit=新坑（默认，进 _inbox.md）；cardfix=现有卡要补/改（要传 card，写进卡的「待修」行）；toolbug=插件工具自身出错（进 _toolbugs.md）' },
     card: { type: 'string', description: 'kind=cardfix 时的卡名（不带 .md）' },
+    tool: { type: 'string', description: 'kind=toolbug 时的工具名（如 proc_report），用于反馈中心筛选' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
   },
   required: ['note'],
@@ -569,7 +575,7 @@ export function registerInboxAddTool(ctx, backend) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date 必须是 YYYY-MM-DD')
       const kind = String(args.kind || 'pit').trim()
       const projectRoot = reportDir(ctx, exec, args.projectPath)
-      if (backend) return backend.addNote({project:projectRoot,note,date,kind,card:args.card})
+      if (backend) return backend.addNote({project:projectRoot,note,date,kind,card:args.card,tool:args.tool})
       /* 三种出口：新坑进 inbox，卡待修进卡的「待修」行，工具 bug 进 _toolbugs.md。 */
       if (kind === 'toolbug') {
         const bugFile = path.join(projectRoot, '.dsh', 'dsh-heipm', '_toolbugs.md')

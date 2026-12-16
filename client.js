@@ -284,6 +284,8 @@ window.__ModuleLoader__.load({
         height: 100%;
         min-height: 0;
         position: relative;
+        container-type: inline-size;
+        container-name: pm-shell;
         color: var(--dsw-alias-label-primary);
         background: var(--dsw-alias-bg-base);
         font-family: inherit;
@@ -562,12 +564,60 @@ window.__ModuleLoader__.load({
         animation: pm-spin .75s linear infinite;
       }
       @keyframes pm-spin { to { transform: rotate(360deg); } }
-      @media (max-width: 980px) {
-        .pm-body { flex-direction: column; overflow: auto; }
-        .pm-col.projects { flex: 0 0 auto; width: auto; min-width: 0; max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-        .pm-col.sections { flex: 0 0 auto; width: auto; min-width: 0; max-height: 26vh; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-        .pm-col.main { min-height: 46vh; }
-        .pm-resizer { display: none; }
+      /* Narrow shell: navigation moves above the work area; the work area keeps the full width. */
+      .pm-compact { display: none; }
+      .pm-compact-project-wrap { position: relative; padding: 10px 14px 0; min-width: 0; }
+      .pm-compact-project {
+        display: flex; align-items: center; gap: 9px; width: min(440px, 100%); min-width: 0;
+        padding: 8px 10px; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l1);
+        background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+        font: inherit; text-align: left; cursor: pointer;
+      }
+      .pm-compact-project:hover { background: var(--pm-accent-soft); border-color: var(--pm-accent); }
+      .pm-compact-project:focus-visible { outline: 2px solid var(--pm-accent-ring); outline-offset: 1px; }
+      .pm-compact-project-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
+      .pm-compact-project-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pm-compact-project-caret { flex: 0 0 auto; font-size: 11px; color: var(--dsw-alias-label-secondary); transition: transform 120ms ease; }
+      .pm-compact-project[aria-expanded='true'] .pm-compact-project-caret { transform: rotate(180deg); }
+      .pm-compact-picker {
+        position: absolute; z-index: 30; top: calc(100% + 6px); left: 14px; width: min(440px, calc(100% - 28px));
+        max-height: min(62vh, 520px); display: flex; flex-direction: column; overflow: hidden;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px;
+        background: var(--dsw-alias-bg-base); box-shadow: 0 18px 50px rgba(0, 0, 0, .32);
+      }
+      .pm-compact-picker .pm-search { flex: 0 0 auto; margin: 10px 10px 6px; background: var(--dsw-alias-bg-layer-1); }
+      .pm-compact-options { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 2px 6px 8px; display: flex; flex-direction: column; }
+      .pm-compact-options .pm-item { flex: 0 0 auto; }
+      .pm-compact-group-label {
+        display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px;
+        font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .pm-compact-tabs { display: flex; align-items: stretch; gap: 4px; min-width: 0; padding: 8px 10px 0; overflow-x: auto; scrollbar-width: none; }
+      .pm-compact-tabs::-webkit-scrollbar { display: none; }
+      .pm-compact-tab {
+        appearance: none; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+        min-height: 36px; padding: 7px 11px 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
+        background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer;
+      }
+      .pm-compact-tab:hover:not(:disabled) { background: var(--pm-accent-soft); color: var(--dsw-alias-label-primary); }
+      .pm-compact-tab:focus-visible { outline: 2px solid var(--pm-accent-ring); outline-offset: -2px; }
+      .pm-compact-tab.active { background: var(--pm-accent-soft); color: var(--pm-accent-strong); border-bottom-color: var(--pm-accent); }
+      .pm-compact-tab:disabled { opacity: .5; cursor: default; }
+      .pm-compact-tab-count {
+        padding: 0 6px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1);
+        background: var(--dsw-alias-bg-layer-2); font-size: 10.5px; font-weight: 500; line-height: 1.6;
+        color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums;
+      }
+      @container pm-shell (max-width: 1199.98px) {
+        .pm-compact { display: block; position: relative; z-index: 20; flex: 0 0 auto; min-width: 0; background: var(--dsw-alias-bg-base); border-bottom: 1px solid var(--dsw-alias-border-l1); }
+        .pm-body { flex-direction: column; overflow: hidden; }
+        .pm-col.projects, .pm-col.sections, .pm-body > .pm-resizer { display: none; }
+        .pm-col.main { flex: 1 1 auto; width: 100%; min-height: 0; border-right: 0; }
+        .pm-section-head { flex-wrap: wrap; gap: 8px 12px; }
+        .pm-section-head > div:first-child { flex: 1 1 180px; min-width: 0; }
+        .pm-section-actions { max-width: 100%; min-width: 0; }
+        .pm-section-actions .pm-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
       }
         /* knowledge procedures styles ship inside procedures/client.js */
     `
@@ -2309,6 +2359,10 @@ window.__ModuleLoader__.load({
       const searchRef = useRef(null)
       const schemeProbeRef = useRef(null)
       const pageRef = useRef(null)
+      const [compactProjectsOpen, setCompactProjectsOpen] = useState(false)
+      const compactRef = useRef(null)
+      const compactSearchRef = useRef(null)
+      const compactTriggerRef = useRef(null)
       const [zoomLabel, setZoomLabel] = useState(null)
       const scheme = useColorScheme(schemeProbeRef)
 
@@ -2339,14 +2393,43 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         const onKey = event => {
-          if (event.key === '/' && !isTypingTarget(event.target)) {
-            event.preventDefault()
-            if (searchRef.current) searchRef.current.focus()
+          if (event.key !== '/' || isTypingTarget(event.target)) return
+          event.preventDefault()
+          if (compactSearchRef.current) {
+            compactSearchRef.current.focus()
+            return
           }
+          const wideSearch = searchRef.current
+          if (wideSearch && typeof wideSearch.getClientRects === 'function' && wideSearch.getClientRects().length > 0) {
+            wideSearch.focus()
+            return
+          }
+          setCompactProjectsOpen(true)
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
       }, [])
+
+      useEffect(() => {
+        if (!compactProjectsOpen) return undefined
+        const trigger = compactTriggerRef.current
+        const search = compactSearchRef.current
+        if (search) search.focus()
+        const onPointerDown = event => {
+          if (compactRef.current && !compactRef.current.contains(event.target)) setCompactProjectsOpen(false)
+        }
+        const onKeyDown = event => {
+          if (event.key !== 'Escape') return
+          setCompactProjectsOpen(false)
+          if (trigger) trigger.focus()
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown)
+          document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [compactProjectsOpen])
 
       const items = useMemo(() => {
         if (!data) return []
@@ -2596,6 +2679,122 @@ window.__ModuleLoader__.load({
                 '--pm-sections-width': `${sectionsWidth}px`,
               },
             },
+              h('div', { className: 'pm-compact', ref: compactRef },
+                h('div', { className: 'pm-compact-project-wrap' },
+                  h('button', {
+                    ref: compactTriggerRef,
+                    type: 'button',
+                    className: 'pm-compact-project',
+                    'aria-expanded': compactProjectsOpen,
+                    'aria-controls': 'pm-compact-projects',
+                    title: current ? current.title : t('col.projects'),
+                    onClick: () => setCompactProjectsOpen(open => !open),
+                  },
+                    h('span', { className: 'pm-item-icon' }, h(PanelIcon, { size: 15, active: Boolean(current) })),
+                    h('span', { className: 'pm-compact-project-text' },
+                      h('span', { className: 'pm-compact-project-title' }, current ? current.title : t('col.projects')),
+                    ),
+                    h('span', { className: 'pm-compact-project-caret', 'aria-hidden': 'true' }, '▾'),
+                  ),
+                  compactProjectsOpen ? h('div', { className: 'pm-compact-picker', id: 'pm-compact-projects', role: 'dialog', 'aria-label': t('search.placeholder') },
+                    h('div', { className: 'pm-search' },
+                      h(SearchIcon),
+                      h('input', {
+                        ref: compactSearchRef,
+                        className: 'pm-compact-search-input',
+                        type: 'text',
+                        value: query,
+                        onChange: event => setQuery(event.target.value),
+                        onKeyDown: event => {
+                          if (event.key === 'Escape') {
+                            setQuery('')
+                            setCompactProjectsOpen(false)
+                            if (compactTriggerRef.current) compactTriggerRef.current.focus()
+                          }
+                        },
+                        placeholder: t('search.placeholder'),
+                        'aria-label': t('search.placeholder'),
+                        autoComplete: 'off',
+                        spellCheck: false,
+                      }),
+                      query ? h('button', {
+                        type: 'button',
+                        title: t('search.clear'),
+                        'aria-label': t('search.clear'),
+                        onClick: () => { setQuery(''); if (compactSearchRef.current) compactSearchRef.current.focus() },
+                      }, '×') : null,
+                    ),
+                    tokens.length ? h('div', { className: 'pm-search-meta' }, filtered.length + ' ' + t('search.results')) : null,
+                    h('div', { className: 'pm-compact-options' },
+                      tokens.length && filtered.length === 0
+                        ? h('div', { className: 'pm-empty-nav' }, t('search.noResults'))
+                        : [
+                            projectItems.length ? h('div', { key: 'compact-gp', className: 'pm-compact-group-label' },
+                              h('span', { className: 'pm-group-name' }, t('group.projects')),
+                              h('span', { className: 'pm-group-count' }, String(projectItems.length)),
+                            ) : null,
+                            projectItems.map(item => h('button', {
+                              key: 'compact-project:' + item.id,
+                              type: 'button',
+                              className: 'pm-item' + (current && current.kind === 'project' && current.id === item.id ? ' active' : ''),
+                              title: item.path,
+                              onClick: () => {
+                                select(item)
+                                setCompactProjectsOpen(false)
+                                if (compactTriggerRef.current) compactTriggerRef.current.focus()
+                              },
+                            },
+                              h('span', { className: 'pm-item-icon' }, h(PanelIcon, { size: 15, active: Boolean(current && current.kind === 'project' && current.id === item.id) })),
+                              h('span', { className: 'pm-item-main' },
+                                h('span', { className: 'pm-item-title' }, item.title),
+                                h('span', { className: 'pm-item-path' }, item.path),
+                              ),
+                            )),
+                            globalItems.length ? h('div', { key: 'compact-gg', className: 'pm-compact-group-label' }, t('group.global')) : null,
+                            globalItems.map(item => h('button', {
+                              key: 'compact-global:' + item.id,
+                              type: 'button',
+                              className: 'pm-item' + (current && current.kind === 'global' && current.id === item.id ? ' active' : ''),
+                              title: item.path,
+                              onClick: () => {
+                                select(item)
+                                setCompactProjectsOpen(false)
+                                if (compactTriggerRef.current) compactTriggerRef.current.focus()
+                              },
+                            },
+                              h('span', { className: 'pm-item-icon' }, h(SectionIcon, { kind: 'constraints', size: 15 })),
+                              h('span', { className: 'pm-item-main' },
+                                h('span', { className: 'pm-item-title' }, item.title),
+                                h('span', { className: 'pm-item-path' }, item.path),
+                              ),
+                            )),
+                          ]
+                    )
+                  ) : null,
+                ),
+                h('div', { className: 'pm-compact-tabs', role: 'tablist', 'aria-label': t('col.sections') },
+                  sections.map(entry => h('button', {
+                    key: entry.key,
+                    type: 'button',
+                    role: 'tab',
+                    'aria-selected': activeSection && activeSection.key === entry.key ? 'true' : 'false',
+                    disabled: !scope,
+                    className: 'pm-compact-tab' + (activeSection && activeSection.key === entry.key ? ' active' : ''),
+                    title: entry.desc,
+                    onClick: () => {
+                      setSection(entry.key)
+                      setCompactProjectsOpen(false)
+                      if (scope) refreshScope(scope, entry.key)
+                    },
+                  },
+                    h(SectionIcon, { kind: entry.key, size: 15 }),
+                    h('span', null, entry.title),
+                    entry.key === 'quest' && questCounts && questCounts.total > 0
+                      ? h('span', { className: 'pm-compact-tab-count' }, questCounts.done + '/' + questCounts.total)
+                      : null,
+                  ))
+                ),
+              ),
               h('aside', { className: 'pm-col projects' },
                 h('div', { className: 'pm-search' },
                   h(SearchIcon),
@@ -2848,3 +3047,4 @@ window.__ModuleLoader__.load({
     }
   },
 })
+// The host derives the client bundle rev from this entry's mtime/size; refresh after chunk-only edits.

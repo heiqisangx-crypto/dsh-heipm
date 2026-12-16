@@ -16,14 +16,17 @@ assert.equal(registered.length, 1)
 const skill = registered[0]
 assert.equal(skill.name, 'quest-list')
 assert.ok(skill.description.includes('任务清单'), skill.description)
+assert.ok(skill.description.includes('suspended'), 'description must cover suspended')
 assert.ok(skill.whenToUse, 'missing whenToUse')
 assert.ok(skill.whenToUse.includes('开始'), 'whenToUse must cover starting a task')
 assert.ok(skill.whenToUse.includes('验收'), 'whenToUse must cover acceptance')
+assert.ok(skill.whenToUse.includes('挂起'), 'whenToUse must cover suspending')
+assert.ok(skill.whenToUse.includes('恢复'), 'whenToUse must cover restoring')
 assert.equal(skill.source, 'runtime')
 assert.equal(skill.resourceBase.kind, 'directory')
 assert.ok(skill.resourceBase.path.endsWith('quest-list'))
 assert.ok(!skill.content.startsWith('---'), 'front matter must be stripped from the body')
-for (const phrase of ['# quest-list', '触发', 'quest_read', 'quest_write', 'awaiting', 'done', '三步状态流转', 'id + 标题', '复杂任务拆分', 'parentId']) {
+for (const phrase of ['# quest-list', '触发', 'quest_read', 'quest_write', 'awaiting', 'done', 'suspended', '三步状态流转', 'id + 标题', '复杂任务拆分', 'parentId', 'suspendReason', 'suspendedAt', "mode: 'suspended'", 'reason']) {
   assert.ok(skill.content.includes(phrase), `missing phrase: ${phrase}`)
 }
 assert.ok(skill.content.includes('.dsh/dsh-heipm/quest.db'), 'body must name the SQLite store')
@@ -40,6 +43,10 @@ assert.ok(section.text.includes('skill `quest-list`'), 'missing skill pointer')
 assert.ok(section.text.includes('quest_read') && section.text.includes('quest_write'), 'missing the quest tools in the prompt section')
 assert.ok(section.text.includes('按需读取'), 'missing the on-demand reading rule')
 assert.ok(section.text.includes('running') && section.text.includes('awaiting'), 'missing the status flow rule in the always-on prompt')
+for (const phrase of ['suspended', 'reason', 'suspendedAt', "mode='suspended'", '挂起不算完成', '用户明确', '默认回到 `open`']) {
+  assert.ok(section.text.includes(phrase), 'always-on prompt missing suspension rule: ' + phrase)
+}
+assert.ok(!section.text.includes('循环'), 'prompt must not describe the removed cycling interaction')
 assert.ok(section.text.includes('id + 标题'), 'missing the reply format rule in the always-on prompt')
 assert.ok(section.text.includes('禁止单独出现 id'), 'the prompt must forbid bare ids')
 assert.ok(skill.content.includes('禁止单独出现 id'), 'the skill must forbid bare ids')

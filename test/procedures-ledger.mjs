@@ -52,7 +52,7 @@ try {
   assert.equal(ledger.measuredSteps(project,exec,b),2)
   assert.equal(ledger.summary(project,scope()).find(r=>!r.card).retries,1)
   observe({...exec,name:'proc_card',callId:'ra',arguments:{op:'read'}},{value:backend.lookup('alpha')})
-  assert.equal(ledger.measuredSteps(project,exec,b),null)
+  assert.equal(ledger.measuredSteps(project,exec,b),2,'reading another card keeps this card steps')
   state('t2','r1-i2','running')
   assert.equal(scope(),'requirement:r1')
   state('t3','r2-i1','running')
@@ -69,9 +69,11 @@ try {
     const other = addItem(quests,addRequirement(quests,'other').id,'third').id
     const worker = {id:'batch-worker'}
     const unit = ()=>ledger.scope(project,worker.id).unit
-    function batch(callId,itemIds,state) {
-      const result = setItemsState(quests,itemIds,state)
-      const notify = ()=>observe({agent:worker,callId,name:'quest_write',arguments:{op:'set_state',itemIds,state}},
+    function batch(callId,itemIds,state,reason) {
+      const result = setItemsState(quests,itemIds,state,reason)
+      const args = {op:'set_state',itemIds,state}
+      if (reason !== undefined) args.reason = reason
+      const notify = ()=>observe({agent:worker,callId,name:'quest_write',arguments:args},
         {value:{ok:true,result}})
       notify()
       return notify
@@ -94,6 +96,19 @@ try {
     batch('last',[second],'done')
     assert.equal(unit(),'session:'+worker.id)
     assert.equal(scope(),'requirement:r1')
+    // 挂起只说明任务暂缓：作为信号释放活跃范围，但固定流程成功仍记成功。
+    batch('pause',[second],'suspended','用户要求先搁置')
+    assert.equal(unit(),'session:'+worker.id)
+    assert.equal(count(),7)
+    assert.equal(quests.prepare('SELECT state FROM item WHERE id=?').get(second).state,'suspended')
+    const afterPause = backend.report({project,card:'beta',result:'success'},{agent:worker,callId:'success-after-pause'})
+    assert.equal(afterPause.result,'success')
+    assert.equal(afterPause.health.success,1,'suspending a task does not turn successful card use into failure')
+    batch('resume',[second],'open')
+    assert.equal(unit(),'session:'+worker.id)
+    batch('restart',[second],'running')
+    assert.equal(unit(),'task:'+second)
+    assert.equal(count(),9)
   } finally { quests.close() }
   const delayed = {agent:{id:'delayed'}}
   let serial = 0
@@ -107,31 +122,36 @@ try {
   const report = backend.report({project,card:'beta',result:'success'},{...delayed,callId:'late'})
   assert.equal(report.actual,11)
   assert.equal(ledger.measuredSteps(project,delayed,b),null)
+  assert.equal(ledger.measureSteps(project,delayed,b).reason,'closed')
   emit('read',b)
   turn(4)
   emit('step')
   assert.equal(ledger.measuredSteps(project,delayed,b),null)
+  assert.equal(ledger.measureSteps(project,delayed,b).reason,'no-steps')
   emit('read',b)
   emit('step')
   emit('read',b)
   emit('step')
   emit('find')
   emit('step')
-  assert.equal(ledger.measuredSteps(project,delayed,b),2)
+  assert.equal(ledger.measuredSteps(project,delayed,b),3,'all steps after the first unresolved read count until report; find does not split them')
   turn(5)
   emit('read',backend.lookup('alpha'))
   emit('step')
-  assert.equal(ledger.measuredSteps(project,delayed,b),2)
+  assert.equal(ledger.measuredSteps(project,delayed,b),3,'steps from later turns stay outside the old report window')
   turn(5,'other')
   turn(5)
   emit('step')
-  assert.equal(ledger.measuredSteps(project,delayed,backend.lookup('alpha')),1)
+  assert.equal(ledger.measuredSteps(project,delayed,backend.lookup('alpha')),2,'unit-end does not split steps from the same turn')
   emit('read',b)
   emit('step')
   emit('read',backend.lookup('alpha'))
-  assert.equal(ledger.measuredSteps(project,delayed,b),null)
-  assert.equal(ledger.measuredSteps(project,delayed,backend.lookup('alpha')),null)
+  assert.equal(ledger.measuredSteps(project,delayed,b),1,'beta starts at its own read, not another card read')
+  assert.equal(ledger.measuredSteps(project,delayed,backend.lookup('alpha')),3,'alpha keeps counting across a later beta read')
   emit('skip',b)
   assert.equal(ledger.measuredSteps(project,delayed,b),null)
+  assert.equal(ledger.measureSteps(project,delayed,b).reason,'closed')
+  assert.deepEqual(ledger.measureSteps(project,{agent:{id:'fresh-agent'}},b),{actual:null,reason:'no-anchor'})
+  assert.deepEqual(ledger.measureSteps(project,{},b),{actual:null,reason:'no-session'})
 } finally { db.close() }
 console.log('procedures ledger: OK')

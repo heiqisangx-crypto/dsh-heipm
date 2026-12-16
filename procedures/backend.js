@@ -18,6 +18,15 @@ import { renderCardMarkdown } from './model.js'
 import { createSync } from './sync.js'
 import { dirname, join } from 'node:path'
 
+const STEP_REASONS = {
+  'no-session': '未计步：缺少会话信息，无法自动统计；请显式传 steps。',
+  'no-anchor': '未计步：没有找到这张卡的有效命中或阅读记录；请显式传 steps。',
+  'closed': '未计步：这张卡上次命中或阅读已经上报过，请重新查卡或显式传 steps。',
+  'anchor-outside-window': '未计步：命中或阅读记录不在可统计的窗口内；请显式传 steps。',
+  'no-steps': '未计步：命中或阅读之后没有记录到可统计的工具调用；请显式传 steps。',
+  'unknown': '未计步：无法自动统计工具调用；请显式传 steps。',
+}
+
 export function createBackend(db, directory = join(dirname(defaultFile()),'snapshots')) {
   const ledger = createLedger(db)
   db.exec(`CREATE TABLE IF NOT EXISTS reports(
@@ -45,7 +54,8 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
         return reply
       }
       const reads = exec?.agent?.id ? ledger.pending(project,exec,'session').filter(r=>r.card===card) : []
-      const origin = reads.find(r=>r.readSeq===readSeq)
+      const candidates = result==='skip' ? [] : reads.filter(r=>!r.review).sort((a,b)=>b.readSeq-a.readSeq)
+      const origin = readSeq!=null ? reads.find(r=>r.readSeq===readSeq) : candidates[0]
       if ((readSeq!=null || result==='skip') && !origin) throw new Error('阅读记录不存在或已处理，请重查 pending')
       if (!origin && reads.some(r=>r.review || r.unit!==ledger.scope(project,String(exec.agent.id)).unit)) {
         throw new Error('跨单元或验收后补报请传 pending 返回的 readSeq')
@@ -61,7 +71,11 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
     if (origin && (row.id!==origin.id || row.rev!==origin.rev)) throw new Error('卡片已变更，请核对版本，不向新版归因')
     const meta = db.prepare("SELECT value FROM version_meta WHERE card_id=? AND rev=? AND key='首发步数'").get(row.id, row.rev)
     const baseline = meta && /^\d+$/.test(meta.value) ? Number(meta.value) : null
-      const actual = steps == null ? ledger.measuredSteps(project,exec,row,origin?.unit,origin?.readSeq) : Number.isFinite(Number(steps)) ? Number(steps) : null
+      const measured = steps == null
+        ? ledger.measureSteps(project,exec,row,origin?.unit,origin?.readSeq)
+        : {actual: Number.isFinite(Number(steps)) ? Number(steps) : null,reason:null}
+      const actual = measured.actual
+      const stepsReason = actual == null && measured.reason ? (STEP_REASONS[measured.reason] || STEP_REASONS.unknown) : null
       const delta = actual == null || baseline == null ? null : actual - baseline
       let baselineUpdated = null
       if (result==='success' && Number.isSafeInteger(actual) && actual>0 && (baseline===null || actual<baseline)) {
@@ -74,7 +88,7 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
       if (inserted) acceptance.supplement(origin)
       // Health lives in usage_event now, so the old reports trigger no longer invalidates retrieval.
       db.exec('UPDATE catalog_clock SET tick=tick+1 WHERE singleton=1')
-      return finish({card,result,health:health(row.id,card),baseline,actual,delta,baselineUpdated})
+      return finish({card,result,health:health(row.id,card),baseline,actual,delta,baselineUpdated,stepsReason})
     })
   }
   const notes = createNotes(db,directory)

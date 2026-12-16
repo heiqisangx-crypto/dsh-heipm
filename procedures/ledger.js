@@ -64,7 +64,8 @@ export function createLedger(db) {
   }
   function task(project,exec,{id,ids,state}) {
     const targets = ids ?? [id]
-    if (!targets.every(target=>/^r\d+-i\d+$/.test(target)) || !['open','running','awaiting','done'].includes(state)) return
+    // 挂起也记信号，只让后续步骤不再归到已暂停任务；不影响流程成败判定。
+    if (!targets.every(target=>/^r\d+-i\d+$/.test(target)) || !['open','running','awaiting','done','suspended'].includes(state)) return
     const session = String(exec.agent.id)
     transaction(db,()=>{
       const {turn} = scope(project,session)
@@ -84,9 +85,9 @@ export function createLedger(db) {
       bind(project,session,unit,turn)
     })
   }
-  function measuredSteps(project,exec,row,originUnit,reading) {
+  function measureSteps(project,exec,row,originUnit,reading) {
     const session = String(exec?.agent?.id ?? '')
-    if (!session) return null
+    if (!session) return {actual:null,reason:'no-session'}
     const unit = originUnit ?? scope(project,session).unit
     // Anchor to the outstanding hit/read, not the later feedback turn.
     const anchor = db.prepare(`SELECT seq,turn,kind FROM usage_event
@@ -95,21 +96,30 @@ export function createLedger(db) {
         AND (kind IN ('read','report','skip') OR (kind='hit' AND outcome='steps'))
       ORDER BY seq DESC LIMIT 1`)
       .get(project,session,unit,row.id,row.rev,reading ?? null,reading ?? null)
-    if (anchor?.kind!=='read' && anchor?.kind!=='hit') return null
-    const events = db.prepare(`SELECT seq,unit,kind,card,rev FROM usage_event
+    if (anchor?.kind!=='read' && anchor?.kind!=='hit') return {actual:null,reason:anchor ? 'closed' : 'no-anchor'}
+    const events = db.prepare(`SELECT seq,kind,card,rev,outcome FROM usage_event
       WHERE project=? AND session=? AND turn=? AND seq NOT IN (SELECT event FROM late_feedback)
         AND seq>coalesce((SELECT max(boundary) FROM reviews WHERE project=? AND unit=? AND boundary<?),0)
         AND seq<=coalesce((SELECT min(boundary) FROM reviews WHERE project=? AND unit=? AND boundary>=?),seq)
       ORDER BY seq`).all(project,session,anchor.turn,project,unit,anchor.seq,project,unit,anchor.seq)
-    const boundary = e=>e.unit===unit ? ['find','report','unit-end'].includes(e.kind) : !['report','skip'].includes(e.kind)
-    const start = events.findLastIndex(e=>e.seq<anchor.seq && boundary(e)) + 1
-    const end = events.findIndex(e=>e.seq>anchor.seq && boundary(e))
-    const window = events.slice(start,end<0 ? undefined : end)
-    const reads = window.filter(r=>r.kind==='read')
-    if (reads.some(r=>r.card!==row.id || r.rev!==row.rev)) return null
-    if (anchor.kind==='hit') return window.filter(r=>r.seq>anchor.seq && r.kind==='step').length || null
-    if (!reads.length) return null
-    return window.slice(window.indexOf(reads[0])+1).filter(r=>r.kind==='step').length || null
+    let start = anchor.seq
+    if (anchor.kind==='read') {
+      // 同一张卡连续阅读从首次接触起算；其他卡的阅读不打断归因。
+      let closed = 0
+      for (const e of events) {
+        if (e.seq>anchor.seq) break
+        if ((e.kind==='report' || e.kind==='skip') && e.card===row.id && (e.rev==null || e.rev===row.rev)) closed = e.seq
+      }
+      const first = events.find(e=>e.seq>closed && e.card===row.id && e.rev===row.rev
+        && (e.kind==='read' || (e.kind==='hit' && e.outcome==='steps')))
+      if (!first) return {actual:null,reason:'anchor-outside-window'}
+      start = first.seq
+    }
+    const actual = events.filter(e=>e.seq>start && e.kind==='step').length
+    return actual>0 ? {actual,reason:null} : {actual:null,reason:'no-steps'}
+  }
+  function measuredSteps(project,exec,row,originUnit,reading) {
+    return measureSteps(project,exec,row,originUnit,reading).actual
   }
   function pending(project,exec,range='unit') {
     const session = String(exec?.agent?.id ?? '')
@@ -128,5 +138,5 @@ export function createLedger(db) {
       WHERE e.kind IN ('read','hit') AND v.shared=1
       ORDER BY e.unit=? DESC,e.seq`).all(project,session,Number(range==='session'),unit,unit)
   }
-  return {scope,bind,event,summary,task,measuredSteps,pending}
+  return {scope,bind,event,summary,task,measureSteps,measuredSteps,pending}
 }

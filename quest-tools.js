@@ -4,7 +4,7 @@ import {
   setItemsState, setItemsEvidence, addItems,
 } from './quest-store.js'
 
-const STATE_VALUES = ['open', 'running', 'awaiting', 'done']
+const STATE_VALUES = ['open', 'running', 'awaiting', 'done', 'suspended']
 const BATCH_LIMIT = 200
 
 /** 显式给了 itemIds 就走批量（跳过失败项）；否则退回单条旧语义。 */
@@ -44,8 +44,8 @@ const READ_SCHEMA = {
     },
     mode: {
       type: 'string',
-      enum: ['summary', 'requirement', 'full', 'pending'],
-      description: 'summary (default) returns requirement-level overview only; pending returns every unfinished leaf across all requirements (flat list, paged); requirement returns one requirement subtree (pending leaves only unless includeDone); full returns everything (can be 100k+ chars, use only when truly needed).',
+      enum: ['summary', 'requirement', 'full', 'pending', 'suspended'],
+      description: 'summary (default) returns requirement-level overview only; pending returns actionable unfinished leaves (open/running/awaiting) across all requirements, hiding suspended and done; suspended returns only parked leaves with their suspend reason and time; requirement returns one requirement subtree (non-done leaves including suspended unless includeDone); full returns everything (can be 100k+ chars, use only when truly needed).',
     },
     requirementId: {
       type: 'string',
@@ -57,7 +57,7 @@ const READ_SCHEMA = {
     },
     includeDone: {
       type: 'boolean',
-      description: 'Include finished items; defaults to false — done requirements and done leaf tasks are both skipped.',
+      description: 'Include finished (done) items; defaults to false — done requirements and done leaf tasks are skipped. Suspended is not done.',
     },
     leafOnly: {
       type: 'boolean',
@@ -123,7 +123,11 @@ const WRITE_SCHEMA = {
     state: {
       type: 'string',
       enum: STATE_VALUES,
-      description: 'Target state for set_state.',
+      description: 'Target state for set_state. Any leaf may be suspended including a done one; restoring defaults to open.',
+    },
+    reason: {
+      type: 'string',
+      description: 'Why the task is suspended. Required when state is suspended including batch calls; the server records the time. Ignored for other states.',
     },
     evidence: {
       type: 'string',
@@ -163,6 +167,10 @@ function textResult(value) {
 /** 子任务可能有多层：递归带上 children，空数组不输出保持体积。 */
 function toItem(item, withEvidence) {
   const out = { id: item.id, title: item.title, state: item.state }
+  if (item.state === 'suspended' && item.suspendReason !== undefined) {
+    out.suspendReason = item.suspendReason
+    out.suspendedAt = item.suspendedAt ?? null
+  }
   if (withEvidence && item.evidence) out.evidence = item.evidence
   if (item.nested) out.progress = item.doneLeaves + '/' + item.leaves
   if (item.children && item.children.length) out.children = item.children.map(child => toItem(child, withEvidence))
@@ -188,15 +196,21 @@ function countLeaves(items) {
   return { leaves, done }
 }
 
-/** 拍平所有叶子；默认跳过已完成的（历史数据，翻页也没人看）。 */
-function collectLeaves(items, includeDone) {
+/** 拍平叶子：pending 排除挂起；onlySuspended 只取挂起；其余默认保留挂起、只按需隐藏已完成。 */
+function collectLeaves(items, { includeDone = false, includeSuspended = true, onlySuspended = false } = {}) {
   const leaves = []
   let hiddenDone = 0
+  let hiddenSuspended = 0
   const walk = nodes => {
     for (const node of nodes || []) {
       const children = node.children || []
       if (!children.length) {
-        if (!includeDone && node.state === 'done') hiddenDone += 1
+        const suspended = node.state === 'suspended'
+        if (onlySuspended) {
+          if (suspended) leaves.push(node)
+          else if (node.state === 'done') hiddenDone += 1
+        } else if (!includeDone && node.state === 'done') hiddenDone += 1
+        else if (!includeSuspended && suspended) hiddenSuspended += 1
         else leaves.push(node)
       } else {
         walk(children)
@@ -204,16 +218,17 @@ function collectLeaves(items, includeDone) {
     }
   }
   walk(items)
-  return { leaves, hiddenDone }
+  return { leaves, hiddenDone, hiddenSuspended }
 }
 
 /** 只取叶子并分页：一条大需求（r41 有 116 个子任务）也能压到可控体积，且能翻页取全。 */
-function flattenLeaves(items, limit, offset, includeDone) {
-  const { leaves, hiddenDone } = collectLeaves(items, includeDone)
+function flattenLeaves(items, limit, offset, includeDone, includeSuspended = true) {
+  const { leaves, hiddenDone, hiddenSuspended } = collectLeaves(items, { includeDone, includeSuspended })
   return {
     shown: leaves.slice(offset, offset + limit),
     total: leaves.length,
     hiddenDone,
+    hiddenSuspended,
   }
 }
 
@@ -222,9 +237,13 @@ function describeRequirement(req, options) {
   const out = { id: req.id, seq: req.seq, title: req.title, state: req.state, leaves: progress.leaves, done: progress.done }
   if (!options.withItems) return out
   if (options.leafOnly) {
-    const { shown, total, hiddenDone } = flattenLeaves(req.items, options.limit, options.offset, options.includeDone)
+    const { shown, total, hiddenDone, hiddenSuspended } = flattenLeaves(req.items, options.limit, options.offset, options.includeDone)
     out.items = shown.map(item => {
       const leaf = { id: item.id, title: item.title, state: item.state }
+      if (item.state === 'suspended' && item.suspendReason !== undefined) {
+        leaf.suspendReason = item.suspendReason
+        leaf.suspendedAt = item.suspendedAt ?? null
+      }
       if (options.withEvidence && item.evidence) leaf.evidence = item.evidence
       return leaf
     })
@@ -237,8 +256,9 @@ function describeRequirement(req, options) {
       returned,
       remaining: Math.max(0, total - nextOffset),
       nextOffset: nextOffset < total ? nextOffset : null,
-      // 被过滤掉的已完成叶子数：不报就成了静默丢数据。
+      // 被过滤掉的完成/挂起叶子数：不报就成了静默丢数据。
       hiddenDone,
+      hiddenSuspended,
     }
   } else {
     out.items = req.items.map(item => toItem(item, options.withEvidence))
@@ -262,12 +282,14 @@ function describeTree(tree, mode, requirementId, options) {
   }
   const visible = requirements.filter(req => options.includeDone || req.state !== 'done')
   if (mode === 'pending') {
-    // 全项目未完成叶子：省得调用方逐个需求读、再自己拍平拼一遍。
+    // 还能推进的未完成叶子：挂起任务默认不打扰当前工作。
     const all = []
     let hiddenDone = 0
+    let hiddenSuspended = 0
     for (const req of visible) {
-      const flat = collectLeaves(req.items, options.includeDone)
+      const flat = collectLeaves(req.items, { includeDone: options.includeDone, includeSuspended: false })
       hiddenDone += flat.hiddenDone
+      hiddenSuspended += flat.hiddenSuspended
       for (const leaf of flat.leaves) {
         all.push({ req: req.id, id: leaf.id, title: leaf.title, state: leaf.state })
       }
@@ -287,6 +309,40 @@ function describeTree(tree, mode, requirementId, options) {
         remaining: Math.max(0, all.length - nextOffset),
         nextOffset: nextOffset < all.length ? nextOffset : null,
         hiddenDone,
+        hiddenSuspended,
+      },
+      items: shown,
+    }
+  }
+  if (mode === 'suspended') {
+    // 以后回来做时，只取挂起任务及其原因和时间。
+    const all = []
+    for (const req of requirements) {
+      for (const leaf of collectLeaves(req.items, { onlySuspended: true }).leaves) {
+        all.push({
+          req: req.id,
+          id: leaf.id,
+          title: leaf.title,
+          state: leaf.state,
+          suspendReason: leaf.suspendReason ?? null,
+          suspendedAt: leaf.suspendedAt ?? null,
+        })
+      }
+    }
+    const shown = all.slice(options.offset, options.offset + options.limit)
+    const nextOffset = options.offset + shown.length
+    return {
+      revision: tree.revision,
+      counts: tree.counts,
+      mode: 'suspended',
+      leaves: all.length,
+      page: {
+        offset: options.offset,
+        limit: options.limit,
+        total: all.length,
+        returned: shown.length,
+        remaining: Math.max(0, all.length - nextOffset),
+        nextOffset: nextOffset < all.length ? nextOffset : null,
       },
       items: shown,
     }
@@ -334,7 +390,7 @@ export function readQuestTool(getDb) {
     output: { schema: READ_OUTPUT, render: (args, value) => [textResult(value)] },
     async execute(args, exec) {
       const db = await getDb(args.projectPath, exec)
-      const mode = ['summary', 'requirement', 'full', 'pending'].includes(args.mode) ? args.mode : 'summary'
+      const mode = ['summary', 'requirement', 'full', 'pending', 'suspended'].includes(args.mode) ? args.mode : 'summary'
       const requirementId = String(args.requirementId || '').trim()
       if (mode === 'requirement' && !requirementId) throw new Error('mode=requirement 需要 requirementId')
       const requestedLimit = Number(args.limit)
@@ -362,7 +418,7 @@ export function writeQuestTool(getDb) {
   return {
     name: 'quest_write',
     description: 'Write to the project task list. '
-      + 'add_req adds a requirement, add_item adds a task under one, set_state changes a task state, '
+      + 'add_req adds a requirement, add_item adds a task under one, set_state changes a task state (open/running/awaiting/done/suspended); suspending requires reason and records the server time, '
       + 'set_evidence records the proof for a task, remove deletes a node. '
       + 'set_state and set_evidence take itemIds to write many nodes at once. '
       + 'add_item takes items to add a whole tree of tasks at once. '
@@ -384,10 +440,12 @@ export function writeQuestTool(getDb) {
       }
       if (op === 'set_state') {
         if (!STATE_VALUES.includes(args.state)) throw new Error('set_state needs a valid state')
+        const reason = args.state === 'suspended' ? args.reason : undefined
+        if (args.state === 'suspended' && !String(reason ?? '').trim()) throw new Error('set_state to suspended needs a reason')
         const batch = batchIds(args)
-        if (batch) return { ok: true, result: setItemsState(db, capBatch(op, batch), args.state) }
+        if (batch) return { ok: true, result: setItemsState(db, capBatch(op, batch), args.state, reason) }
         if (!args.itemId) throw new Error('set_state needs an itemId')
-        return { ok: true, result: setItemState(db, args.itemId, args.state) }
+        return { ok: true, result: setItemState(db, args.itemId, args.state, reason) }
       }
       if (op === 'set_evidence') {
         const batch = batchIds(args)

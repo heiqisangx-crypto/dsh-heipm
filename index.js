@@ -267,6 +267,20 @@ async function handle(ctx, req, res, peer) {
       send(res,200,{ok:true,result:fields})
       return
     }
+    if (payload.action === 'procedure.feedback') {
+      const backend = ctx.get('heipmProcedures')?.backend
+      if (!backend?.listFeedback) throw new Error('Feedback center unavailable')
+      if (payload.op === 'list') {
+        send(res, 200, { ok: true, result: backend.listFeedback() })
+        return
+      }
+      if (payload.op === 'update') {
+        const result = backend.updateFeedback(payload.id, String(payload.verb ?? ''), { detail: payload.detail })
+        send(res, 200, { ok: true, result })
+        return
+      }
+      throw new Error('Invalid feedback action')
+    }
     if (payload.action === 'save') {
       const saved = await save(ctx, payload)
       send(res, 200, { ok: true, ...saved })
@@ -1273,6 +1287,8 @@ function toPanelTree(tree) {
       title: node.title,
       state: node.state,
       evidence: node.evidence,
+      suspendReason: node.suspendReason ?? null,
+      suspendedAt: node.suspendedAt ?? null,
       leaves: node.leaves,
       doneLeaves: node.doneLeaves,
       line: cursor,
@@ -1312,7 +1328,7 @@ async function readQuestList(ctx, payload) {
     size: 0,
     error: null,
     items: [],
-    counts: { total: 0, done: 0, awaiting: 0, open: 0, running: 0 },
+    counts: { total: 0, done: 0, awaiting: 0, open: 0, running: 0, suspended: 0 },
   }
   try {
     const db = questDb(ctx, projectPath)
@@ -1420,7 +1436,7 @@ async function removeQuestNode(ctx, payload) {
 async function setQuestState(ctx, payload) {
   const state = String(payload.state || '')
   const itemId = typeof payload.itemId === 'string' ? payload.itemId.trim() : ''
-  const stateList = ['open', 'running', 'awaiting', 'done']
+  const stateList = ['open', 'running', 'awaiting', 'done', 'suspended']
   if (!stateList.includes(state)) {
     const error = new Error('Unknown task state')
     error.statusCode = 400
@@ -1440,9 +1456,10 @@ async function setQuestState(ctx, payload) {
     error.code = 'stale'
     throw error
   }
-  const accepted = state==='done' && db.prepare('SELECT state FROM item WHERE id=?').get(itemId)?.state==='awaiting'
+  // 现在用户可从下拉菜单直接选完成；任意非完成态点完成都是用户明确验收。
+  const accepted = state === 'done' && db.prepare('SELECT state FROM item WHERE id=?').get(itemId)?.state !== 'done'
   try {
-    setItemState(db, itemId, state)
+    setItemState(db, itemId, state, payload.reason)
   } catch (error) {
     error.statusCode = 400
     throw error

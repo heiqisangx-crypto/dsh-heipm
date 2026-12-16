@@ -40,7 +40,7 @@ assert.match(section.text,/每次 proc_find 一行/)
 assert.ok(!section.text.includes('**经验卡** · 检索：'), 'retrieval must not stay on the one-line header')
 assert.match(section.text,/缺基线就把本次步数记为「首发步数」/)
 assert.match(section.text,/统计与结算块给用户看/)
-for (const phrase of ['proc_find','proc_report','proc_inbox_add','procedures-writing','没有例外','短 tag','经验卡','明确验收']) {
+for (const phrase of ['proc_find','proc_report','proc_inbox_add','procedures-writing','没有例外','短 tag','经验卡','明确验收','挂起不改变流程成败','即使任务/需求因故挂起','照常经 `proc_card` 建卡']) {
   assert.ok(section.text.includes(phrase), `missing phrase: ${phrase}`)
 }
 assert.ok(!section.text.includes('普通问答跳过'), 'proc_find is mandatory on every turn: no Q&A exemption')
@@ -277,6 +277,9 @@ const viaSession = await reportTool.execute({ card: '工具-样例', result: 'su
 assert.equal(viaSession.ok, true, 'success must clear the streak')
 assert.equal(viaSession.health.streak, 0, 'a success resets the streak')
 assert.equal(viaSession.health.verdict, 'ok', 'a success brings the card back to ok')
+assert.match(viaSession.stepsReason, /文件模式/, 'file mode must explain why steps were not measured automatically')
+assert.match(viaSession.hint, /未计步/, 'the missing-steps reason must reach the hint')
+assert.equal('actual' in viaSession, false, 'an unmeasured report must not invent zero steps')
 
 // ---- 基线：慢了要点名，快了自动降基线 ----
 await writeFile(path.join(tempCards, '工具-基线.md'), '# 工具-基线\n\n> **首发步数**：5\n')

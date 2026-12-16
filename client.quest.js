@@ -22,10 +22,19 @@ window.__ModuleLoader__.load({
       'state.running': 'Running',
       'state.awaiting': 'Awaiting',
       'state.done': 'Done',
+      'state.suspended': 'Suspended',
       'summary.running': 'Running {count}',
+      'summary.suspended': 'Suspended {count}',
+      'action.status': 'Change status',
+      'suspend.title': 'Suspend task',
+      'suspend.prompt': 'Why is this task suspended? (required)',
+      'suspend.required': 'Please enter a reason for suspension.',
+      'suspend.reason': 'Suspension reason',
+      'suspend.time': 'Suspended at',
+      'suspend.reasonValue': 'Reason: {reason}',
+      'suspend.since': 'Suspended at {time}',
       'action.expand': 'Show subtasks',
       'action.collapse': 'Hide subtasks',
-      'action.toggle': 'Cycle: open -> awaiting -> done -> open',
       'action.addReq': 'New requirement',
       'action.addReqPrompt': 'Requirement title (no number, no marker):',
       'action.addItem': 'Add subtask',
@@ -59,7 +68,6 @@ window.__ModuleLoader__.load({
       'track.untrack': 'Stop tracking',
       'track.active': 'Tracking',
       'track.empty': 'Nothing tracked yet. Pick a requirement below to keep it in view.',
-      'track.left': '{count} left',
       'track.locked': 'Tracked: stays expanded',
       'track.picker': 'Track a requirement (click again to stop)',
       'evidence.badge': 'Evidence',
@@ -87,10 +95,19 @@ window.__ModuleLoader__.load({
       'state.running': '执行中',
       'state.awaiting': '待验收',
       'state.done': '已完成',
+      'state.suspended': '已挂起',
       'summary.running': '执行中 {count}',
+      'summary.suspended': '已挂起 {count}',
+      'action.status': '切换状态',
+      'suspend.title': '挂起任务',
+      'suspend.prompt': '为什么挂起这个任务？（必填）',
+      'suspend.required': '请填写挂起原因。',
+      'suspend.reason': '挂起原因',
+      'suspend.time': '挂起时间',
+      'suspend.reasonValue': '原因：{reason}',
+      'suspend.since': '挂起于 {time}',
       'action.expand': '展开子任务',
       'action.collapse': '收起子任务',
-      'action.toggle': '点击切换：未完成 → 待验收 → 已完成 → 未完成',
       'action.addReq': '新增需求',
       'action.addReqPrompt': '需求标题（不写序号、不写状态标记）：',
       'action.addItem': '加子任务',
@@ -124,7 +141,6 @@ window.__ModuleLoader__.load({
       'track.untrack': '取消跟踪',
       'track.active': '跟踪中',
       'track.empty': '还没有跟踪任何需求，在下面选一个放进来。',
-      'track.left': '剩 {count}',
       'track.locked': '跟踪中：保持展开',
       'track.picker': '跟踪需求（再点一次取消）',
       'track.open': '跟踪需求',
@@ -154,8 +170,10 @@ window.__ModuleLoader__.load({
       .pm-quest-chip[data-kind="open"]::before { background: var(--dsw-alias-label-secondary); }
       .pm-quest-chip[data-kind="awaiting"]::before { background: var(--pm-accent); }
       .pm-quest-chip[data-kind="done"]::before { background: #2ea043; }
+      .pm-quest-chip[data-kind="suspended"]::before { background: #d9a441; }
       .pm-quest-card { min-height: 38px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
       .pm-quest-card[data-state="done"] { opacity: .8; }
+      .pm-quest-card[data-state="suspended"] { border-color: color-mix(in srgb, #d9a441 48%, transparent); }
       .pm-quest-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 12px; border-radius: 8px; }
       .pm-quest-row:hover { background: var(--pm-accent-softer); }
       .pm-quest-row.is-parent { align-items: center; padding: 6px 18px 6px 10px; }
@@ -191,9 +209,11 @@ window.__ModuleLoader__.load({
       .pm-quest-gridcard:hover { border-color: var(--pm-accent); background: var(--pm-accent-softer); }
       .pm-quest-gridcard[data-tracked="true"] { border-color: var(--pm-accent); box-shadow: inset 3px 0 0 var(--pm-accent); }
       .pm-quest-gridcard[data-state="done"] { opacity: .8; }
+      .pm-quest-gridcard[data-state="suspended"] { border-color: color-mix(in srgb, #d9a441 48%, transparent); background: color-mix(in srgb, #d9a441 7%, var(--dsw-alias-bg-layer-1)); }
       .pm-quest-gridcard-head { display: flex; align-items: center; gap: 8px; }
       .pm-quest-gridcard-state { margin-left: auto; font-size: 11px; color: var(--dsw-alias-label-secondary); }
       .pm-quest-gridcard-state[data-state="done"] { color: #2ea043; }
+      .pm-quest-gridcard-state[data-state="suspended"] { color: #d9a441; }
       .pm-quest-gridcard-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--pm-accent); }
       .pm-quest-gridcard-title { font-size: 13px; font-weight: 600; line-height: 1.5; color: var(--dsw-alias-label-primary); word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
       .pm-quest-gridcard-meta { font-size: 11px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
@@ -217,8 +237,13 @@ window.__ModuleLoader__.load({
       .pm-quest-mini-danger:hover { border-color: #d9534f; color: #d9534f; }
       .pm-quest-seq { flex: 0 0 auto; min-height: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--pm-accent-strong); background: color-mix(in srgb, var(--pm-accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--pm-accent) 32%, transparent); }
       .pm-quest-head-text { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 600; line-height: 1.55; color: var(--dsw-alias-label-primary); word-break: break-word; }
-      .pm-quest-text { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-primary); word-break: break-word; cursor: pointer; }
+      .pm-quest-leaf-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .pm-quest-text { flex: 0 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-primary); word-break: break-word; cursor: default; }
       .pm-quest-row.leaf[data-state="done"] .pm-quest-text { color: var(--dsw-alias-label-secondary); }
+      .pm-quest-row.leaf[data-state="suspended"] .pm-quest-text { color: var(--dsw-alias-label-secondary); }
+      .pm-quest-suspend-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; line-height: 1.55; color: var(--dsw-alias-label-secondary); }
+      .pm-quest-suspend-reason { min-width: 0; overflow-wrap: anywhere; color: color-mix(in srgb, #d9a441 78%, var(--dsw-alias-label-primary)); }
+      .pm-quest-suspend-time { white-space: nowrap; opacity: .85; }
       .pm-quest-group { display: flex; flex-direction: column; gap: 8px; }
       .pm-quest-group-head {
         display: flex; align-items: center; gap: 8px; padding: 6px 2px 2px; border: 0; background: transparent;
@@ -245,6 +270,7 @@ window.__ModuleLoader__.load({
       .pm-quest-box[data-state="awaiting"] { border-color: var(--pm-accent); color: var(--pm-accent); background: var(--pm-accent-softer); }
       .pm-quest-box[data-state="done"] { border-color: #2ea043; background: #2ea043; color: #ffffff; }
       .pm-quest-box[data-state="running"] { border-color: var(--pm-accent); color: var(--pm-accent); background: var(--pm-accent-softer); }
+      .pm-quest-box[data-state="suspended"] { border-color: #d9a441; border-style: dashed; color: #d9a441; background: color-mix(in srgb, #d9a441 12%, transparent); }
       .pm-quest-spin {
         display: block; width: 11px; height: 11px; border-radius: 999px; box-sizing: border-box;
         border: 2px solid color-mix(in srgb, var(--pm-accent) 30%, transparent); border-top-color: var(--pm-accent);
@@ -259,6 +285,28 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary);
       }
       .pm-quest-label[data-state="done"] { color: #2ea043; border-color: color-mix(in srgb, #2ea043 55%, transparent); }
+      .pm-quest-label[data-state="suspended"] { color: #d9a441; border-color: color-mix(in srgb, #d9a441 55%, transparent); background: color-mix(in srgb, #d9a441 10%, transparent); }
+      .pm-quest-state-scrim { position: fixed; inset: 0; z-index: 48; background: transparent; }
+      .pm-quest-state-menu {
+        position: fixed; z-index: 49; display: flex; flex-direction: column; gap: 2px; padding: 6px; box-sizing: border-box;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+      }
+      .pm-quest-state-option {
+        display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 7px;
+        background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; line-height: 1.6; text-align: left; cursor: pointer;
+      }
+      .pm-quest-state-option:hover:not(:disabled), .pm-quest-state-option:focus-visible { background: var(--pm-accent-softer); outline: none; }
+      .pm-quest-state-option:focus-visible { box-shadow: inset 0 0 0 1px var(--pm-accent-ring); }
+      .pm-quest-state-option[data-current="true"] { font-weight: 600; background: var(--pm-accent-softer); cursor: default; }
+      .pm-quest-state-option:disabled { opacity: .6; }
+      .pm-quest-state-option[data-current="true"]:disabled { opacity: 1; }
+      .pm-quest-state-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 999px; background: var(--dsw-alias-label-secondary); }
+      .pm-quest-state-option[data-state="running"] .pm-quest-state-dot, .pm-quest-state-option[data-state="awaiting"] .pm-quest-state-dot { background: var(--pm-accent); }
+      .pm-quest-state-option[data-state="suspended"] .pm-quest-state-dot { background: #d9a441; }
+      .pm-quest-state-option[data-state="done"] .pm-quest-state-dot { background: #2ea043; }
+      .pm-quest-state-name { flex: 1 1 auto; min-width: 0; }
+      .pm-quest-state-check { flex: 0 0 auto; font-size: 11px; color: var(--pm-accent-strong); }
       .pm-quest-banner { font-size: 12px; color: var(--dsw-alias-state-error-primary); }
       .pm-quest-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 2px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
       .pm-quest-tab {
@@ -502,7 +550,14 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'pm-md' }, blocks)
     }
 
-    const NEXT_STATE = { open: 'running', running: 'awaiting', awaiting: 'done', done: 'open' }
+    const STATE_OPTIONS = ['open', 'running', 'awaiting', 'done', 'suspended']
+
+    /** 挂起时间按浏览器本地时间显示；无效值原样保留。 */
+    function formatSuspendTime(value) {
+      const raw = String(value || '')
+      const date = new Date(raw)
+      return raw && !Number.isNaN(date.getTime()) ? date.toLocaleString() : raw
+    }
 
     /** 把树拍平成一层，子任务在前序遍历里紧跟父节点。 */
     function flatten(nodes, out = []) {
@@ -550,6 +605,7 @@ window.__ModuleLoader__.load({
           awaiting: Number(counts.awaiting || 0),
           open: Number(counts.open || 0),
           running: Number(counts.running || 0),
+          suspended: Number(counts.suspended || 0),
         },
         pending: countPending(items),
       }
@@ -658,6 +714,7 @@ window.__ModuleLoader__.load({
         const [ask, setAsk] = useState(null)
         // 证据只读：{ title, text }，点胶囊时填充。
         const [evidenceView, setEvidenceView] = useState(null)
+        const [stateMenu, setStateMenu] = useState(null)
         const askResolve = useRef(null)
         const alive = useRef(true)
         const projectPath = project && project.path ? project.path : null
@@ -679,6 +736,7 @@ window.__ModuleLoader__.load({
           setError(null)
           setNotice(null)
           setExpanded({})
+          setStateMenu(null)
         }, [projectPath])
 
         useEffect(() => {
@@ -689,6 +747,7 @@ window.__ModuleLoader__.load({
               if (!alive.current) return
               const next = normalize(result)
               setDoc(next)
+              setStateMenu(null)
               setPhase('ready')
               if (typeof onStamp === 'function') onStamp(next.version || '-')
               const flat = flatten(next.items)
@@ -703,7 +762,7 @@ window.__ModuleLoader__.load({
           return () => controller.abort()
         }, [projectPath, active, reloadKey, refreshToken])
 
-        const counts = doc ? doc.counts : { total: 0, done: 0, awaiting: 0, open: 0 }
+        const counts = doc ? doc.counts : { total: 0, done: 0, awaiting: 0, open: 0, running: 0, suspended: 0 }
         useEffect(() => {
           if (typeof onCounts === 'function') onCounts(counts)
         }, [counts.total, counts.done, counts.awaiting, counts.open, counts.running, onCounts])
@@ -832,12 +891,56 @@ window.__ModuleLoader__.load({
             .catch(failure => setNotice(failure && failure.message ? failure.message : String(failure)))
         }
 
-        function cycle(item) {
-          if (!doc || doc.keepOpen) return
-          const nextState = NEXT_STATE[item.state] || 'awaiting'
+        /** 主面板用 CSS zoom 缩放 .pm-page；fixed 子元素的 top/left 会再乘一次 zoom。 */
+        function pageZoomOf(target) {
+          const page = target && typeof target.closest === 'function' ? target.closest('.pm-page') : null
+          const factor = page && page.dataset ? Number(page.dataset.pmZoom) : 1
+          return Number.isFinite(factor) && factor > 0 ? factor : 1
+        }
+
+        /** 只有点状态框才打开菜单；菜单固定定位，避免被卡片裁剪。 */
+        function openStateMenu(event, item) {
+          if (!doc || doc.keepOpen || busy[item.line]) return
+          const native = event || {}
+          if (typeof native.preventDefault === 'function') native.preventDefault()
+          if (typeof native.stopPropagation === 'function') native.stopPropagation()
+          if (stateMenu && stateMenu.line === item.line) { setStateMenu(null); return }
+          const target = native.currentTarget
+          const rect = target && typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null
+          const zoom = pageZoomOf(target)
+          const width = 184
+          const height = 198
+          const gap = 4 * zoom
+          const visualWidth = width * zoom
+          const visualHeight = height * zoom
+          const viewportWidth = typeof window !== 'undefined' ? Number(window.innerWidth) : 0
+          const viewportHeight = typeof window !== 'undefined' ? Number(window.innerHeight) : 0
+          // rect 是视口坐标；先按可视像素定位、翻转和夹紧，再除回 zoom 供 fixed 使用。
+          let left = rect ? rect.left : 12 * zoom
+          let top = rect ? rect.bottom + gap : 12 * zoom
+          if (viewportWidth > 0) left = Math.max(8, Math.min(left, Math.max(8, viewportWidth - visualWidth - 8)))
+          if (viewportHeight > 0 && rect && top + visualHeight > viewportHeight - 8) top = Math.max(8, rect.top - visualHeight - gap)
+          setNotice(null)
+          setStateMenu({ line: item.line, item, top: top / zoom, left: left / zoom, width })
+        }
+
+        /** 下拉选择后写回；选挂起先问原因，恢复或其他状态直接切换。 */
+        async function changeState(item, nextState) {
+          if (!doc || doc.keepOpen || busy[item.line] || nextState === item.state) return
+          setStateMenu(null)
+          let reason
+          if (nextState === 'suspended') {
+            const input = await askText(t('suspend.title'), t('suspend.prompt'))
+            if (input === null) return
+            reason = String(input).trim()
+            if (!reason) { setNotice(t('suspend.required')); return }
+          }
+          if (!alive.current) return
           setBusy(current => ({ ...current, [item.line]: true }))
           setNotice(null)
-          api({ action: 'quest-state', projectPath, itemId: item.id, state: nextState, version: doc.version })
+          const payload = { action: 'quest-state', projectPath, itemId: item.id, state: nextState, version: doc.version }
+          if (reason !== undefined) payload.reason = reason
+          api(payload)
             .then(result => {
               if (!alive.current) return
               const next = normalize(result)
@@ -902,23 +1005,33 @@ window.__ModuleLoader__.load({
 
         function renderLeaf(item) {
           const disabled = Boolean(doc.keepOpen || busy[item.line])
-          const label = item.state === 'done' ? '✓' : item.state === 'awaiting' ? '–' : ''
+          const label = item.state === 'done' ? '✓' : item.state === 'awaiting' ? '–' : item.state === 'suspended' ? 'Ⅱ' : ''
           const spinner = item.state === 'running'
             ? h('span', { className: 'pm-quest-spin', 'aria-hidden': true })
             : null
+          const menuOpen = Boolean(stateMenu && stateMenu.line === item.line)
+          const stateLabel = t('state.' + item.state)
           return h('div', { key: item.line, className: 'pm-quest-row leaf', 'data-state': item.state, 'data-line': item.line },
             h('button', {
               type: 'button',
               className: 'pm-quest-box',
               'data-state': item.state,
-              role: 'checkbox',
-              'aria-checked': item.state === 'done' ? 'true' : (item.state === 'awaiting' || item.state === 'running') ? 'mixed' : 'false',
-              title: t('action.toggle'),
-              'aria-label': item.label + ' · ' + t('state.' + item.state),
+              'aria-haspopup': 'menu',
+              'aria-expanded': menuOpen ? 'true' : 'false',
+              title: t('action.status'),
+              'aria-label': item.label + ' · ' + stateLabel + ' · ' + t('action.status'),
               disabled,
-              onClick: () => cycle(item),
+              onClick: event => openStateMenu(event, item),
             }, spinner || label),
-            h('span', { className: 'pm-quest-text', onClick: () => cycle(item), onDoubleClick: () => { if (item.id) renameItem(item.id, item.label) } }, renderInline(item.label)),
+            h('div', { className: 'pm-quest-leaf-body' },
+              h('span', { className: 'pm-quest-text', onDoubleClick: () => { if (item.id) renameItem(item.id, item.label) } }, renderInline(item.label)),
+              item.state === 'suspended' && (item.suspendReason || item.suspendedAt)
+                ? h('span', { className: 'pm-quest-suspend-meta' },
+                    item.suspendReason ? h('span', { className: 'pm-quest-suspend-reason', title: t('suspend.reason') }, t('suspend.reasonValue', { reason: item.suspendReason })) : null,
+                    item.suspendedAt ? h('span', { className: 'pm-quest-suspend-time', title: t('suspend.time') }, t('suspend.since', { time: formatSuspendTime(item.suspendedAt) })) : null
+                  )
+                : null
+            ),
             evidenceButton(item),
             item.id ? h('button', {
               type: 'button', className: 'pm-quest-mini', title: t('action.addItem'), 'aria-label': t('action.addItem'),
@@ -944,12 +1057,13 @@ window.__ModuleLoader__.load({
 
         function renderSolo(item) {
           const done = isFinished(item)
-          return h('div', { key: item.line, className: 'pm-quest-row is-parent pm-quest-solo', 'data-state': done ? 'done' : 'open', 'data-line': item.line },
+          const displayState = done ? 'done' : item.state === 'suspended' ? 'suspended' : 'open'
+          return h('div', { key: item.line, className: 'pm-quest-row is-parent pm-quest-solo', 'data-state': displayState, 'data-line': item.line },
             h('div', { className: 'pm-quest-body' },
               h('div', { className: 'pm-quest-head' },
                 item.seq ? h('span', { className: 'pm-quest-seq', title: t('seq.title') || String(item.seq) }, String(item.seq)) : null,
                 h('span', { className: 'pm-quest-head-text' }, renderInline(item.label)),
-                h('span', { className: 'pm-quest-label', 'data-state': done ? 'done' : 'open' }, done ? t('state.done') : t('state.open')),
+                h('span', { className: 'pm-quest-label', 'data-state': displayState }, t('state.' + displayState)),
                 item.id ? h('button', {
                   type: 'button', className: 'pm-quest-mini', title: t('action.addItem'), 'aria-label': t('action.addItem'),
                   onClick: (event) => { event.stopPropagation(); addItem(item.id, true) },
@@ -973,6 +1087,7 @@ window.__ModuleLoader__.load({
           // 被跟踪的大任务保持展开，点标题不会收起。
           const isOpen = isTracked || Boolean(expanded[item.line])
           const isDone = (doc.pending[item.line] || 0) === 0
+          const displayState = isDone ? 'done' : item.state === 'suspended' ? 'suspended' : 'open'
           const caret = h('svg', {
             width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
             strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round', className: 'pm-quest-caret', 'aria-hidden': true,
@@ -980,7 +1095,7 @@ window.__ModuleLoader__.load({
           return h('div', {
             key: item.line,
             className: depth === 0 ? 'pm-quest-row is-parent pm-quest-card' : 'pm-quest-row is-parent',
-            'data-state': isDone ? 'done' : 'open',
+            'data-state': displayState,
             'data-line': item.line,
           },
             h('button', {
@@ -997,7 +1112,7 @@ window.__ModuleLoader__.load({
                 item.seq ? h('span', { className: 'pm-quest-seq', title: t('seq.title') || String(item.seq) }, String(item.seq)) : null,
                 h('span', { className: 'pm-quest-head-text' }, renderInline(item.label)),
                 evidenceButton(item),
-                h('span', { className: 'pm-quest-label', 'data-state': isDone ? 'done' : 'open' }, isDone ? t('state.done') : t('state.open')),
+                h('span', { className: 'pm-quest-label', 'data-state': displayState }, t('state.' + displayState)),
                 isTracked ? h('span', { className: 'pm-quest-label', 'data-state': 'tracked' }, t('track.active')) : null,
                 h('button', {
                   type: 'button',
@@ -1078,13 +1193,14 @@ window.__ModuleLoader__.load({
         function renderCard(item) {
           const isTracked = tracked.includes(item.line)
           const done = isFinished(item)
+          const displayState = done ? 'done' : item.state === 'suspended' ? 'suspended' : 'open'
           const leaves = Number(item.leaves || 0)
           const doneLeaves = Number(item.doneLeaves || 0)
           return h('button', {
             type: 'button',
             key: item.line,
             className: 'pm-quest-gridcard',
-            'data-state': done ? 'done' : 'open',
+            'data-state': displayState,
             'data-tracked': isTracked ? 'true' : 'false',
             'data-line': item.line,
             title: isTracked ? t('track.untrack') : t('track.pick'),
@@ -1093,7 +1209,7 @@ window.__ModuleLoader__.load({
           },
             h('div', { className: 'pm-quest-gridcard-head' },
               item.seq ? h('span', { className: 'pm-quest-seq' }, String(item.seq)) : null,
-              h('span', { className: 'pm-quest-gridcard-state', 'data-state': done ? 'done' : 'open' }, done ? t('state.done') : t('state.open')),
+              h('span', { className: 'pm-quest-gridcard-state', 'data-state': displayState }, t('state.' + displayState)),
               isTracked ? h('span', { className: 'pm-quest-gridcard-dot', 'aria-hidden': true }) : null,
             ),
             h('div', { className: 'pm-quest-gridcard-title' }, renderInline(item.label)),
@@ -1188,6 +1304,30 @@ window.__ModuleLoader__.load({
           )
           : null
 
+        // 状态下拉菜单：透明遮罩只负责点外关闭；列出全部可选状态，不再循环切换。
+        const stateMenuView = stateMenu
+          ? h(React.Fragment, null,
+              h('div', { className: 'pm-quest-state-scrim', 'aria-hidden': true, onClick: () => setStateMenu(null) }),
+              h('div', {
+                className: 'pm-quest-state-menu', role: 'menu', 'aria-label': t('action.status'),
+                style: { top: stateMenu.top + 'px', left: stateMenu.left + 'px', width: stateMenu.width + 'px' },
+                onClick: event => event.stopPropagation(),
+                onKeyDown: event => { if (event.key === 'Escape') setStateMenu(null) },
+              }, STATE_OPTIONS.map(state => h('button', {
+                  key: state, type: 'button', role: 'menuitemradio',
+                  'aria-checked': stateMenu.item.state === state ? 'true' : 'false',
+                  'data-state': state, 'data-current': stateMenu.item.state === state ? 'true' : 'false',
+                  className: 'pm-quest-state-option',
+                  disabled: Boolean(busy[stateMenu.line]) || stateMenu.item.state === state,
+                  onClick: () => { changeState(stateMenu.item, state) },
+                },
+                  h('span', { className: 'pm-quest-state-dot', 'aria-hidden': true }),
+                  h('span', { className: 'pm-quest-state-name' }, t('state.' + state)),
+                  stateMenu.item.state === state ? h('span', { className: 'pm-quest-state-check', 'aria-hidden': true }, '✓') : null,
+                )))
+            )
+          : null
+
         /** 纯图标：三条横线 = 列表，四格 = 卡片。 */
         function layoutIcon(kind) {
           const common = {
@@ -1268,9 +1408,6 @@ window.__ModuleLoader__.load({
             onClick: () => setView('track'),
           },
             h('span', null, t('view.track')),
-            trackedItems.length
-              ? h('span', { className: 'pm-quest-tab-count' }, trackedItems.map(item => t('track.left', { count: openInBranch(item) || 0 })).join(' · '))
-              : null,
             h('span', { className: 'pm-quest-tab-count' }, String(trackedItems.length)),
           ),
           view === 'all' ? controls : null,
@@ -1340,6 +1477,7 @@ window.__ModuleLoader__.load({
               : h('div', { className: 'pm-placeholder' }, h('span', null, t('track.empty'))),
             dialog,
             evidenceDialog,
+            stateMenuView,
           )
         }
 
@@ -1350,6 +1488,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'pm-quest-chip', 'data-kind': 'open' }, t('summary.open', { count: counts.open })),
               counts.running > 0 ? h('span', { className: 'pm-quest-chip', 'data-kind': 'running' }, t('summary.running', { count: counts.running })) : null,
               h('span', { className: 'pm-quest-chip', 'data-kind': 'awaiting' }, t('summary.awaiting', { count: counts.awaiting })),
+              counts.suspended > 0 ? h('span', { className: 'pm-quest-chip', 'data-kind': 'suspended' }, t('summary.suspended', { count: counts.suspended })) : null,
               h('span', { className: 'pm-quest-chip', 'data-kind': 'done' }, t('summary.done', { count: counts.done })),
               doc.keepOpen ? h('span', null, t('summary.pending')) : null,
               notice ? h('span', { className: 'pm-quest-banner', role: 'alert' }, notice) : null,
@@ -1389,6 +1528,7 @@ window.__ModuleLoader__.load({
             : null,
           dialog,
           evidenceDialog,
+          stateMenuView,
         )
       }
 

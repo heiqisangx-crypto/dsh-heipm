@@ -191,7 +191,7 @@ function setup() {
   } finally { s.db.close() }
 }
 
-// 同一窗口又读了别的卡：步数归属不明，不强行按 hit 自动计步。
+// 同一窗口又读了别的卡：仍按被上报卡自己的 steps 命中锚点计数，其他卡阅读不打断。
 {
   const s = setup()
   try {
@@ -203,8 +203,61 @@ function setup() {
       { project: s.project, card: 'steps-card', result: 'success', readSeq: hitPending.readSeq },
       { agent: s.agent, callId: 'report-mixed' },
     )
-    assert.equal(reply.actual, null, 'mixed reads in the window mean the steps cannot be attributed')
-    assert.equal(reply.baselineUpdated, null)
+    assert.equal(reply.actual, 1, 'reading another card does not discard the adopted card steps hit anchor')
+    assert.deepEqual(reply.baselineUpdated, { from: null, to: 1 })
+  } finally { s.db.close() }
+}
+
+// 真实操作序列：先读多张候选卡，再跨任务作用域执行步骤，最后不传 steps/readSeq 只上报采用的那张成功。
+{
+  const s = setup()
+  try {
+    const ledger = s.backend.ledger
+    s.hit('candidate-steps', 'steps-card', 'summary')
+    s.hit('candidate-other', 'other-card', 'summary')
+    s.read('read-other-1', 'other-card')
+    s.read('read-steps', 'steps-card')
+    s.read('read-other-2', 'other-card')
+    for (let i = 0; i < 2; i++) ledger.event(s.project, { agent: s.agent, callId: 'research-' + i }, 'step', { outcome: 'ok' })
+    ledger.bind(s.project, s.agent.id, 'task:r1-i1', 0)
+    for (let i = 0; i < 3; i++) ledger.event(s.project, { agent: s.agent, callId: 'work-a-' + i }, 'step', { outcome: 'ok' })
+    ledger.bind(s.project, s.agent.id, 'task:r1-i2', 0)
+    for (let i = 0; i < 4; i++) ledger.event(s.project, { agent: s.agent, callId: 'work-b-' + i }, 'step', { outcome: 'ok' })
+    const tools = []
+    registerReportTool({ tools: { register(tool) { tools.push(tool); return () => {} } } }, s.backend)
+    const report = tools.find(tool => tool.name === 'proc_report')
+    const reply = await report.execute(
+      { card: 'steps-card', result: 'success' },
+      { agent: s.agent, callId: 'report-real-path' },
+    )
+    assert.equal(reply.actual, 9, 'all tool steps after this card was read count across other reads and task scopes')
+    assert.equal('stepsReason' in reply, false, 'a measured report omits the unmeasured reason')
+    assert.deepEqual(reply.baselineUpdated, { from: null, to: 9 }, 'a successful report seeds the missing baseline from measured steps')
+    assert.match(reply.hint, /首发步数/, 'the tool response tells the caller that the baseline was seeded')
+    assert.equal(reply.health.total, 1)
+    assert.equal(s.backend.fields('steps-card').card.meta['首发步数'], '9')
+    assert.equal(s.backend.fields('other-card').card.meta['首发步数'], undefined, 'only the reported card is updated')
+  } finally { s.db.close() }
+}
+
+// 没有可统计的步骤时显式返回原因，不补基线，也不伪造步数。
+{
+  const s = setup()
+  try {
+    const tools = []
+    registerReportTool({ tools: { register(tool) { tools.push(tool); return () => {} } } }, s.backend)
+    const report = tools.find(tool => tool.name === 'proc_report')
+    s.read('read-empty', 'steps-card')
+    const reply = await report.execute(
+      { card: 'steps-card', result: 'success' },
+      { agent: s.agent, callId: 'report-empty' },
+    )
+    assert.equal('actual' in reply, false, 'unmeasured steps stay absent from the strict output')
+    assert.match(reply.stepsReason, /没有记录到可统计的工具调用/)
+    assert.match(reply.hint, /未计步/)
+    assert.equal('baselineUpdated' in reply, false)
+    assert.equal(s.backend.fields('steps-card').card.meta['首发步数'], undefined)
+    assert.equal(s.pending().length, 0)
   } finally { s.db.close() }
 }
 
