@@ -1,106 +1,151 @@
 <p align="center">
-  <img src="icon.png" width="64" height="64" alt="dsh-heipm">
+  <img src="icon.png" width="84" height="84" alt="dsh-heipm">
 </p>
 
 <h1 align="center">dsh-heipm</h1>
 
-<p align="center">DSH 项目管理面板：把每个项目的约束、技能、经验流程与任务清单收在一处。</p>
+<p align="center">DSH 项目管理面板：把约束、技能、经验流程与任务清单收进一处，让人和 Agent 共用同一份项目上下文。</p>
 
-[关于](#关于这个项目) · [功能](#功能) · [来源与参考](#经验流程的来源与参考) · [目录结构](#目录结构) · [截图](#截图) · [安装](#安装) · [配置](#配置) · [样式设置](#样式设置) · [安全边界](#安全边界) · [开发](#开发) · [兼容性](#兼容性) · [License](#license)
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-heipm"><img src="https://img.shields.io/npm/v/dsh-heipm?style=flat&amp;labelColor=475569&amp;color=7c3aed" alt="npm version"></a>
+  <a href="https://github.com/heiqisangx-crypto/dsh-heipm/releases"><img src="https://img.shields.io/github/v/release/heiqisangx-crypto/dsh-heipm?include_prereleases&amp;label=release&amp;style=flat&amp;labelColor=475569&amp;color=f59e0b" alt="GitHub release"></a>
+  <a href="https://github.com/heiqisangx-crypto/dsh-heipm/blob/main/LICENSE"><img src="https://img.shields.io/github/license/heiqisangx-crypto/dsh-heipm?label=license&amp;style=flat&amp;labelColor=475569&amp;color=10b981" alt="License: MIT"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/Node-%5E22.19%20%7C%20%3E%3D24-339933?style=flat&amp;labelColor=475569&amp;logo=nodedotjs&amp;logoColor=white" alt="Node ^22.19 or >=24"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/DSH-0.2.x%20%7C%200.3.x-2563eb?style=flat&amp;labelColor=475569" alt="DSH 0.2.x or 0.3.x"></a>
+</p>
 
-> 中文 | [English](README.en.md)
+<p align="center"><strong>中文</strong> · <a href="README.en.md">English</a></p>
 
-## 关于这个项目
+[亮点](#亮点) · [功能一览](#功能一览) · [界面预览](#界面预览) · [安装](#安装) · [配置](#配置) · [数据与迁移](#数据与迁移) · [安全边界](#安全边界) · [开发](#开发) · [兼容性](#兼容性) · [来源与致谢](#来源与致谢)
 
-dsh-heipm 想做的是一套**程序员自己愿意天天用的编程项目管理工具**。作者本身是程序员，写这个插件的过程，也是在研究 DeepSeek Harness 怎样才能更好地融入每一个项目的日常：约束写在哪、技能放哪、踩过的坑怎么留、任务清单谁来维护。
+## 亮点
 
-DSH 的能力大多活在会话里，会话一关就散了。这个插件把它们落成项目里的文件：`AGENTS.md` 是约束，`.dsh/skills` 是技能，`.dsh/dsh-heipm/procedures` 是经验，`.dsh/dsh-heipm/quest.db` 是进度。面板只做三件事——看见它们、改它们、在它们变化时跟上。
+dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会话一关，约束、技能、踩过的坑和进度很容易散落；dsh-heipm 把它们落在项目里、带回面板中，让人和 Agent 共用同一份项目上下文。你用过的经验被沉淀成知识卡，下一次开工前再被查出来。
 
-会话本身也归它管一点：过程收纳把思考与工具调用收成图标条，样式设置让整套配色跟着使用者的眼睛走。
+- **一个面板看全项目**：约束、技能、知识卡、任务清单集中管理，支持模糊搜索、分区刷新与界面缩放。
+- **存在 SQLite 里的任务树**：每个项目一份任务库，多层子任务、五种状态、验收证据和挂起原因都有明确位置；`quest_read` / `quest_write` 让 Agent 精确读写，不再整文件覆盖。
+- **会生长的经验流程**：全局知识卡跨项目复用，支持多短 tag 检索、结果上报与健康度；待整理、卡片待修、工具问题进入**反馈中心**，处理过程留有记录。
+- **顺手整理会话体验**：可选子插件把思考、工具调用和上下文注入收进过程图标条，给会话宽表加样式，还可以要求模型用简体中文思考。
+- **文件优先、可关可控**：零第三方运行时依赖，任务库用 Node 内置的 `node:sqlite`；保存带版本校验，每个可选子插件都能单独关闭，脆弱的 UI 依赖还有一键降级开关。
 
-所以设计上一直偏向：文件优先、零运行时依赖（任务清单用 Node 内置的 `node:sqlite` 存成 `quest.db`，不引第三方库）、宿主契约缺失时失败关闭、每个 UI 特性都能一键关掉。
+## 功能一览
 
-## 功能
+### 项目工作台
 
-| 功能 | 说明 | 可选 |
+| 能力 | 当前行为 |
+| --- | --- |
+| 项目列表 | 从 DSH workspace registry 读取已注册项目，并列出 DSH 全局与共享全局；按名称、路径等做子序列模糊搜索，`/` 聚焦、`Esc` 清除。支持拖拽列宽，`Ctrl/Cmd + 滚轮`、`+` / `-` / `0` 在 75%–200% 间缩放，设置存在浏览器本地。 |
+| 约束 | 查看和编辑每个项目根目录的 `AGENTS.md`，以及 DSH 全局与共享全局的 `AGENTS.md`。带行号编辑、`Ctrl+S` 保存、还原与确认删除；保存携带版本号，过期冲突返回 409，单文件上限 512 KB。 |
+| 技能 | 只读扫描 `.dsh/skills`、`skills/`、`.agents/skills`，展示名称、front-matter 描述与来源路径。 |
+| 自动刷新 | 面板在前台时约每 3 秒校验指纹；点某个分区只刷新对应模块，切换项目则整体刷新该项目。约束、技能、经验库或任务库被外部改动后自动更新；正在编辑的约束只显示「重载」提示，不覆盖你的草稿。 |
+| 工作区右键菜单 | 在 DSH 侧边栏的工作区行上右键，可「打开项目根目录 / 重命名 / 删除工作区」。重命名只改显示名，删除只取消 DSH 登记，不删除目录、文件或会话。 |
+
+### 任务清单
+
+每个项目一份**项目本地**的 `.dsh/dsh-heipm/quest.db`，不跨项目共享，也不随 git 上传。面板、Agent 工具与提示词共用这套任务树。
+
+| 叶子状态 | 面板显示 | 含义 |
 | --- | --- | --- |
-| **项目列表** | 从 DSH workspace registry 读取项目，支持子序列模糊搜索（`/` 聚焦，`Esc` 清除）。 | 否 |
-| **约束** | 读取/编辑项目与全局的 `AGENTS.md` / `AGENTS.local.md`，保存带版本校验，冲突返回 409，路径走白名单。 | 否 |
-| **技能** | 扫描 `.dsh/skills`、`skills/`、`.agents/skills`，展示名称与描述。 | 否 |
-| **经验流程** | 读取 `.dsh/dsh-heipm/procedures/` 下的知识卡，内置索引/模板/工具，可一键创建缺失文件；项目内的模板与插件内置版本不一致时标出「有更新」，支持逐个或一键更新（覆盖前二次确认）。 | 是（默认关） |
-| **任务清单** | 存在 `.dsh/dsh-heipm/quest.db`（SQLite，状态是字段、写入走事务），子任务按「未完成 → 执行中 → 待验收 → 已完成」切换；`执行中` 的条目在面板里显示一个不断旋转的圆环，顶部汇总多出「执行中 N」；子任务全部完成时大块需求按叶子派生为已完成（重新打开子任务时撤销）。 | 是（默认开） |
-| **任务跟踪** | 任务清单顶部两个视图：左「全部任务」看全集，右「任务跟踪」只放你盯上的大块需求；点「跟踪需求」展开可搜索的列表，被跟踪的需求强制保持展开，状态存在浏览器本地，刷新后还在。 | 是（默认开） |
-| **按模块刷新** | 点项目或分区时只重读对应模块；面板在前台时每 3 秒比对一次指纹（任务清单比对数据库修订号），约束 / 技能 / 经验流程 / 任务清单有外部改动就自动更新（正在编辑的文件只提示重载，不覆盖）。 | 否 |
-| **工作区右键菜单** | 在 DSH 自带侧边栏的工作区行上右键，弹出「重命名 / 删除工作区 / 打开项目根目录」，样式跟随[样式设置](#样式设置)。 | 否 |
-| **样式设置** | 设置弹窗左侧新增 **heipm 样式**：强调色 / 面板底 / 卡片底 / 正文 / 次要文字 / 边框 / 圆角，改完即时生效，作用于主面板与全部子插件。 | 是（主插件常驻） |
-| **界面美化** | 给会话宽表加圆角、描边、斑马纹与「展开/收起」。思考、工具调用和系统上下文注入收进图标条，点图标在下方显示选中步骤的原文，保留原生展开和收起操作。可前进、后退、跟随当前步骤。原文框固定 20 行，超出后在框内滚动。任务结束时自动收起，点图标可重新查看。配色跟随样式设置。 | 是（默认关） |
-| **中文思考** | 往系统提示词末尾补一条「用简体中文思考」的要求，思考过程变中文，回复语言跟随用户。section 之外还挂了一条 required 运行时上下文，所以连极简模式（固定提示词）也压不掉它。 | 是（默认关） |
+| `open` | 未完成 | 还没开始或已恢复可用 |
+| `running` | 执行中 | 正在做 |
+| `awaiting` | 待验收 | 做完了并写了证据，等用户验收；没有证据时标红「缺证据」 |
+| `done` | 已完成 | 只有用户验收后才由 Agent 置为完成 |
+| `suspended` | 已挂起 | 用户明确要求先跳过；必须填写原因并记录挂起时间 |
 
-> 标「是」的是四个独立子插件（经验流程、任务清单、界面美化、中文思考；过程收纳随界面美化走）与主插件常驻的样式设置页。子插件可在 profile 里单独关闭；它们注入提示词/样式的生效时机见[配置](#配置)。
+- **树与派生状态**：需求、子任务组可以继续嵌套多层。中间节点不能直接改状态，由最末级叶子派生：全完成才是已完成，否则有执行中取执行中，再取待验收、未完成；剩余未完成叶子全挂起时派生为已挂起。重新打开或挂起一个叶子，会撤销上级链的已完成。
+- **直接选状态**：只点叶子的状态框才弹菜单，五种状态可任意切换。选择「已挂起」必须填原因，时间由宿主记录；恢复时保留证据并清空当前挂起原因与时间。标题双击改名，新增、改名、删除都用页内弹窗并带并发版本校验。
+- **列表 / 卡片与任务跟踪**：全部任务可在列表与卡片布局间切换，卡片宽度 160–440 px（默认 240 px）。「任务跟踪」只放你盯上的大需求，跟踪项始终展开，跟踪视图固定列表；排列、宽度、跟踪列表保存在浏览器本地。
+- **验收证据**：证据独立存在 `item.evidence`，通常写成「用户每一次回答 / 日期 / 耗时」的 Markdown 表格。点「证据」胶囊只读查看，支持标题、列表、代码块、表格、加粗和项目内图片；证据由 Agent 通过 `set_evidence` 写入。面板里把非完成叶子直接点成完成视为用户验收；若经验流程也启用，会触发该任务范围的验收复盘。
+- **给 Agent 的任务工具**：`quest_read` 支持 `summary`（默认）、`pending`（跨需求列出还能做的未完成叶子）、`suspended`（只取挂起项）、`requirement`（看单条需求或子树）、`full`，可按需包含已完成项与证据并分页。`quest_write` 的 `add_req`、`add_item`、`set_state`、`set_evidence` 支持单条或批量，`add_item` 可用 `items` 一次事务建多层子树；`remove` 接口保留，流程约定由面板删除。
 
-## 经验流程的来源与参考
+### 经验流程
 
-**经验流程并非本插件原创**：提示词、知识卡格式（`templates/card-template.md`）以及「开工前按任务词定向查卡」这条约定，来自 [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures)。本仓库做的是把它搬进面板、把卡片改存到全局 SQLite 知识库，再按本插件的数据契约重新接线。
+可选子插件 `dsh-heipm-procedures`，**默认关闭**。它把会话中验证过的方法沉淀成可跨项目复用的知识卡，并把仍待整理的问题送进反馈中心。完整说明见[经验流程子插件文档](procedures/README.md)。
 
-**中文思考同样不是本插件原创**：提示词文本来自 [dsh-thinking-language](https://github.com/liangzz1998/dsh-thinking-language)（MIT，Copyright (c) liangzz1998）。本仓库只把它收编成默认关闭的 `thinking/` 子插件，去掉可配项，只保留原文那一句要求。
+**知识卡**
 
-工程纪律与判断标准参考了：
+- 卡片存放在系统用户级的全局 SQLite 库 `~/.dsh/dsh-heipm/procedures.db`，同一台机器的所有项目共用；主数据带版本，更新、删除使用版本号防并发覆盖。
+- 面板按「分类-标题」自动分组，支持按名称和正文搜索。「打开」进入居中弹窗：正文按 Markdown 渲染，同时展示适用范围与适用性提示；窄屏下自动全屏。
+- 支持新建、编辑、删除全局知识卡，结构化字段包括标题、适用范围、触发条件、锚点、流程步骤、验券、反例与注意事项。保存到全局前有确认，保存成功后更新版本并关闭弹窗。
+- 有未保存修改时，取消、点遮罩、按 `Esc` 都会先确认「继续编辑 / 不保存 / 保存并关闭」，刷新或关闭页面也会提醒。
+- 可以只读导入项目旧版 `procedures/` 卡片为私有草稿，原文件不变；草稿审阅后可发布为全局卡或拒绝，不会直接进入跨项目检索。
 
-- [UB mode](https://github.com/unclebob/ub-mode)（Uncle Bob）：先让它跑通，再从第一性重设计；测试行为而不是实现；失败两次先攻前提；先减后加。
-- [AI Coding 的第一性](https://www.bilibili.com/opus/1261918888325545988)：关于 AI 参与编程时，人的精力应该放在哪里的讨论。
+**反馈中心**
 
-感谢上游作者和这些公开材料。
+| 队列 / 类型 | 用来记什么 | 怎么流转 |
+| --- | --- | --- |
+| 待处理 | 所有未归档的待整理、卡片待修、工具问题 | 两个视图顶部的数量实时更新；可按内容、卡片名、工具名、来源项目、处理结果搜索，按项目、状态、近 7 / 30 / 90 天筛选，按最早 / 最新 / 最近更新排序，并提供手动刷新 |
+| 待整理 `pit` | 踩到但还没写进知识卡的新坑或经验线索 | 手动解决或忽略需填写说明；被 `proc_card` 整理进知识卡时自动归档并关联卡片版本，这类自动归档的原始线索只读保留 |
+| 卡片待修 `cardfix` | 已有知识卡需要修正的地方 | 从「去修卡」打开目标卡编辑器；保存卡片时在同一事务里生成新版本并自动归档该反馈，保存错卡会整体回滚 |
+| 工具问题 `toolbug` | 插件工具自身的故障或异常行为 | 可开始处理；解决要填写修复说明或版本，忽略要填原因 |
+| 已归档 | 已解决或已忽略的历史记录 | 普通归档可重新打开；列表行可点开右侧详情抽屉，查看摘要、关联对象、来源项目、状态、处理人/时间和完整历史时间线 |
 
-## 目录结构
+**Agent 侧能力**
 
-```text
-index.js                 Host 包入口：面板 API、主题文件、子插件开关查询
-client.js                浏览器主入口：面板页面与共享工具
-client.procedures.js     经验流程客户端分块（必须留在包根）
-client.quest.js          任务清单客户端分块（必须留在包根）
-client.settings.js       样式设置页组件分块（必须留在包根）
-client.workspace.js      工作区右键菜单分块（必须留在包根）
-client.process.js        过程收纳（图标条 + 内嵌原文）分块（必须留在包根）
-procedures/              经验流程 Host 子插件：index.js / prompt.md / tools.js
-quest-list/              任务清单 Host 子插件：index.js / prompt.md / SKILL.md
-ui-beautify/             界面美化子插件：index.js / icon.png / locale
-thinking/                中文思考子插件：index.js
-templates/               内置知识卡模板与工具
-docs/HOST_CONTRACT.md    DSH 依赖契约、降级开关与升级 checklist
-test/                    零依赖测试
-```
+| 工具 / 入口 | 作用 |
+| --- | --- |
+| `proc_find` | 用多个短 tag 定向查卡，返回名称、适用范围、流程步骤、验收检查与健康度；支持适用性过滤，零命中会提示拆词重查 |
+| `proc_card` | 读卡、建卡、改卡；读取与审阅私有草稿、发布或拒绝，导出 / 查看差异 / 回导；保存时可消费反馈完成归档 |
+| `proc_report` | 上报某张卡的 `success` / `fail` / `worse` / `skip` 及原因、步数，维护健康度与首发步数基线；交付前可查 `pending` 漏报，并给出下一次改进提示 |
+| `proc_inbox_add` / `proc_inbox_list` | 记录并列出待处理的新坑线索；可选类型区分新坑、卡片待修、工具问题，自动判重并生成只读 Markdown 快照 |
+| `procedures-writing` 技能 | 按需加载写卡判据、分类、适用范围、字段要求与旧卡审阅流程 |
+| 斜杠命令 | `/proc-find` 查卡、`/proc-scan` 扫历史会话挖经验、`/proc-audit` 卡片库体检、`/proc-review` 按复核期统计、`/proc-stats` 看新鲜度/命中率/成功率/效率、`/proc-probe` 验证任务词触发、`/proc-accept confirm [任务或需求编号 / session]` 在用户明确验收后触发复盘 |
 
-> 浏览器分块必须留在包根且命名为 `client.*.js`，这是 DSH `client-modules` 的硬约束；Host 子插件入口可以放进文件夹。
+- 每轮先按阶段查卡、按卡执行并验证、如实上报，踩坑当场分流记录；经验卡按固定流程是否真正走通记成功，任务最终是完成还是挂起不影响卡片成败。
+- 默认存储为 `sqlite`；可通过子插件配置 `storage` 或环境变量 `HEIPM_PROCEDURES_STORAGE` 切回旧的 Markdown 文件兼容模式（`_inbox.md`、`_toolbugs.md` 等）。可选的上下文注入与观测开关默认关闭，适合想研究检索效果的高级用户。
 
-## 截图
+### 界面体验
 
-![项目管理面板](docs/assets/overview.png)
+| 功能 | 当前行为 |
+| --- | --- |
+| 界面美化 | 可选子插件 `dsh-heipm-ui-beautify`，默认关闭。给会话宽表加圆角、描边、斑马纹与展开 / 收起；配色跟随 heipm 样式设置。 |
+| 过程收纳 | 把思考、工具调用、系统上下文注入收进图标条；点图标在**原位下方**直接查看该步骤原文，默认展开且不重复标题，保留原生控件。原文框固定约 20 行、超出后在框内滚动；支持前进、后退、跟随当前步骤，任务结束自动收起，点图标可重看。只有实际观察到从执行中停止的步骤才显示耗时，可选显示工具名与整轮用量，并尊重系统的减少动态效果设置。 |
+| 样式设置 | 设置弹窗里的 **heipm 样式**：强调色、面板底、卡片底、正文、次要文字、边框色与圆角（0–24 px，默认 10）。留空跟随宿主主题，颜色只接受 `#rrggbb`；改完即时生效并预览，约 400 ms 后写入 `~/.dsh/dsh-heipm/theme.json`，所有窗口共享。设置页自身只用宿主令牌，不受自定义配色影响。 |
+| 中文思考 | 可选子插件 `dsh-heipm-thinking`，默认关闭、无配置项。开启后通过系统提示词、必需运行时上下文，以及宿主支持时每轮开局的用户提醒，请求模型用简体中文思考；回复语言仍跟随用户，实际效果取决于模型。 |
+| UI 一键降级 | 个别特性异常时，可按[兼容性](#兼容性)里的方法只关闭 `workspace-menu` 或 `process-shelf`，刷新页面即回到宿主原生行为。 |
 
-![工作区右键菜单](docs/assets/workspace-menu.png)
+## 界面预览
 
-> 截图中的项目名与会话名已做模糊处理。
+截图来自真实运行中的 DSH 界面，仅截取插件面板；其他工作区与会话名称未展示。
+
+**任务清单：嵌套子任务、执行中 / 待验收 / 已完成 / 已挂起状态与只读验收证据**
+
+![任务清单](docs/assets/overview.png)
+
+**经验流程：全局知识卡按分类折叠，可搜索、导入旧卡、审阅草稿或新建**
+
+![经验流程](docs/assets/procedures.png)
+
+**工作区右键菜单：打开项目根目录、重命名、删除工作区登记**
+
+<p align="center"><img src="docs/assets/workspace-menu.png" width="369" alt="工作区右键菜单"></p>
 
 ## 安装
 
-源码包版本 **`1.1.0`**。插件要求 DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`，Node `^22.19 || >=24`。自行安装 Node 时还须满足宿主要求。
+当前源码包版本是 **`1.1.0`**，最新 GitHub 预览标签为 **`1.1.0-rc1`**。要求：
 
-**从 npm 安装**（获取注册表的 `latest`，不一定包含当前源码的修复）：
+- Node.js `^22.19 || >=24`
+- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`
+- Cordis `~4.1.0 || ~4.2.0`（可选 peer，由宿主提供）
+
+### 从 npm 安装
 
 ```bash
 dsh plugin --profile desktop add dsh-heipm
 ```
 
-**从 GitHub 固定到已发布的预览版**（适配 DSH `0.3.0-rc.1`，不含下文迁移修复）：
+> [!WARNING]
+> npm 注册表的 `latest` 可能落后于当前源码和 GitHub 预览。截至 `1.1.0-rc1`，npm 上的最新版本仍是旧的 `0.22.0`，不包含 1.x 的任务清单、经验流程与反馈中心改动。要体验本版，请用下面的 GitHub 标签或本地链接安装。
+
+### 从 GitHub 固定到 1.1.0-rc1
 
 ```bash
-dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-alpha1
+dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-rc1
 ```
 
-装完**重启 DSH**；需要某个子插件时按[配置](#配置)打开。
+也可以从 [Releases](https://github.com/heiqisangx-crypto/dsh-heipm/releases) 下载对应标签的源码 zip，解压后按本地开发方式接入。
 
-想固定到某个版本的源码包，从 [Releases](https://github.com/heiqisangx-crypto/dsh-heipm/releases) 下载对应 tag 的 zip 解压，然后按下面的本地 link 方式接上。
-
-**本地开发安装（改代码用这个）**：
+### 本地开发安装（改代码用这个）
 
 1. 克隆到任意目录：
 
@@ -113,122 +158,116 @@ dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-alpha1
    - `dependencies` 增加 `"dsh-heipm": "link:D:/dsh-Workspace/dsh-heipm"`
    - `dsh.profile.bundles` 增加 `"dsh-heipm"`
 
-3. 安装链接并重启 DSH：
+3. 在 profile 目录执行 `pnpm install`，或直接重启 DSH 让它安装 profile 依赖。
 
-   ```bash
-   cd ~/.dsh/profiles/desktop
-   pnpm install
-   ```
-
-   也可以直接重启 DSH，由它在启动时安装 profile 依赖。
-
-## 从 0.22.0 的 Markdown 清单迁移到 SQLite
-
-任务清单从 Markdown 文件搬到了 SQLite：`.dsh/dsh-heipm/任务清单.md` → `.dsh/dsh-heipm/quest.db`。
-旧文件**不会自动导入**。已有 SQLite 数据的项目无需迁移。`1.1.0-alpha1` 的迁移入口失效，请使用包含本次修复的源码或安装包。
-
-**为什么改**：旧的单文件方案里，`read` 默认只读 2000 行、`write` 不校验长度，
-一次「读全文 → 改一处 → 写全文」就会把被截断的内容覆盖回磁盘。
-改成 SQLite 后，状态是字段、写入走事务，结构上不会再有这种事故。
-
-### 迁移步骤
-
-先退出 DSH，备份项目的 `.dsh/dsh-heipm/`。进入插件根目录（源码目录或 `~/.dsh/profiles/desktop/node_modules/dsh-heipm`），把参数替换为目标项目的绝对路径：
-
-```bash
-node scripts/migrate-quest.mjs "/path/to/project"
-```
-
-脚本保留旧文件，只向空库导入。遇到非空库或多层嵌套的旧条目会中止，请人工核对，不要删库重试。
-仅当退出码为 `0` 且输出 `mismatches=0` 时，才重新打开 DSH，核对需求数量、标题和状态。请保留备份。
-
-### 数据结构
-
-| 表 | 内容 |
-|---|---|
-| `requirement` | 需求：`id` / `seq` / `title` / `sort` |
-| `item` | 子任务：`id` / `requirement_id` / `parent_id` / `title` / `state` / `evidence` |
-| `meta` | `revision`，每次写入 +1，用于并发校验 |
-
-**需求没有 `state` 列**：完成与否由叶子子任务派生。没有子任务的需求读出来是 `empty`。
+装完或切换版本后，**完全退出 DSH（含托盘进程）再启动**；经验流程、任务清单、中文思考等会注入提示词的改动还要**新开一个会话**才生效。
 
 ## 配置
 
-子插件默认值见 `cordis.patch.yml`。`dsh-heipm-procedures`、`dsh-heipm-quest-list`、`dsh-heipm-ui-beautify`、`dsh-heipm-thinking` 都是**可选**的，按需开启：
+子插件默认值见 `cordis.patch.yml`：
 
-| id | 默认 | 说明 |
+| 子插件 id | 默认 | 提供的功能 |
 | --- | --- | --- |
-| `dsh-heipm` | 开 | 项目管理面板（约束 / 技能 / 任务清单 / 工作区右键菜单 / 样式设置） |
-| `dsh-heipm-procedures` | 关 | 经验流程分区、提示词与工具 |
-| `dsh-heipm-quest-list` | 开 | 任务清单提示词与 `quest-list` 技能 |
-| `dsh-heipm-ui-beautify` | 关 | 会话界面美化：表格样式与过程收纳 |
-| `dsh-heipm-thinking` | 关 | 系统提示词里的中文思考要求（无配置项，开关即生效/失效） |
+| `dsh-heipm` | 开 | 项目管理主面板：约束、技能、经验流程与任务清单入口、工作区右键菜单、样式设置与刷新 |
+| `dsh-heipm-procedures` | 关 | 经验流程：全局知识卡、反馈中心、提示词注入、技能与 `/proc-*` 命令 |
+| `dsh-heipm-quest-list` | 开 | 任务清单提示词、`quest-list` 技能与 `quest_read` / `quest_write` 工具；关闭后面板隐藏任务分区并保留磁盘数据 |
+| `dsh-heipm-ui-beautify` | 关 | 界面美化：表格外观与会话过程收纳 |
+| `dsh-heipm-thinking` | 关 | 提示模型用简体中文思考，无额外配置项 |
 
-> **改名迁移**：原子插件 `dsh-heipm-markdown`（目录 `markdown/`）已改名为 `dsh-heipm-ui-beautify`（目录 `ui-beautify/`）。升级后请把 profile 里那条 `- id: dsh-heipm-markdown` 改成 `- id: dsh-heipm-ui-beautify`；不改的话它按默认「关」处理。
-
-在 profile 的 `cordis.patch.yml` 里按 id 覆盖，例如启用经验流程：
+在 profile 的 `cordis.patch.yml` 里按 id 覆盖开关。例如启用经验流程：
 
 ```yaml
 - id: dsh-heipm-procedures
   disabled: false
 ```
 
-### 生效时机
+- 启用、停用或更新任何子插件后都要**完全重启 DSH**。只改 profile 触发的热重载不会重新注册系统提示词，实测可能导致注入静默消失。提示词 / 技能 / 命令相关改动需**新开会话**，已有会话不会热更新。
+- 旧原子插件 `dsh-heipm-markdown` 已改名为 `dsh-heipm-ui-beautify`。升级后请把 profile 里对应 id 改过来，否则按默认关处理。
+- 经验流程的 `storage` 默认为 `sqlite`，可用子插件配置或环境变量 `HEIPM_PROCEDURES_STORAGE` 覆盖；非 SQLite 模式回退旧的 Markdown 文件读写。`injection`、`shadowLogging`、`corrections` 等研究性观测能力默认关闭。
 
-启用、停用或更新任何子插件后，都需要**重启 DSH**（完全退出含托盘再启动）。只改 profile 触发的热重载**不会**重新注册系统提示词，必须整进程重启；实测热重载后注入会静默消失。其中经验流程、任务清单与中文思考会向系统提示词注入内容（任务清单还带 `quest-list` 技能，经验流程带四个 `/proc-*` 命令），这类改动还要**新开一个会话**才会生效——已有会话的系统提示词不会热更新。中文思考只注入提示词、不碰界面（双通道：section + required context），同样要重启后新开会话才生效。界面美化不注入提示词，只通过客户端样式给会话表格加外观，并把过程行收成图标条。
+## 数据与迁移
 
-## 样式设置
+| 数据 | 位置 | 说明 |
+| --- | --- | --- |
+| 经验知识卡与反馈 | `~/.dsh/dsh-heipm/procedures.db` | 当前系统用户共享的 SQLite 库；反馈写入时会生成只读快照到 `~/.dsh/dsh-heipm/snapshots/` |
+| 任务清单 | `<项目根目录>/.dsh/dsh-heipm/quest.db` | 每项目独立，`node:sqlite`，事务写入；连接使用 `journal_mode=DELETE`、`busy_timeout=5000`、`foreign_keys=ON` |
+| 样式主题 | `~/.dsh/dsh-heipm/theme.json` | 所有窗口共用；坏 JSON 或非法色值回落默认 |
+| 约束与技能 | 项目内 `AGENTS.md`、技能目录等 | 原文件原地管理，不另建副本 |
 
-设置弹窗左侧 → **heipm 样式**。
+**任务库结构**：`requirement` 存需求标题、序号与排序；`item` 存任务树节点的父级、状态、证据、挂起原因 / 时间与排序；`meta.revision` 每次有效写入递增，用于面板并发校验与前台刷新。需求没有 `state` 列，完成度由叶子派生。旧库打开时会自动补新增列。
 
-| 项 | 影响范围 |
-| --- | --- |
-| 强调色 | 选中行、按钮、hover、表格悬停、过程图标 |
-| 面板底色 | 内嵌步骤详情、工作区右键菜单 |
-| 卡片底色 | 表格表头、「收起表格」按钮、卡片 |
-| 正文颜色 | 面板正文、表格单元格、步骤标题 |
-| 次要文字 | 次要说明、路径、图标默认色 |
-| 边框颜色 | 边框、分隔线、表格横线 |
-| 圆角 | 表格、图标条、菜单、按钮（0–24 px） |
+**从旧版 Markdown 任务清单迁移**：`.dsh/dsh-heipm/任务清单.md` 已退役，运行时不再解析或写回，也**不会自动导入**。请先退出 DSH 并备份项目的 `.dsh/dsh-heipm/`，进入插件根目录运行：
 
-- 改完**即时生效**，400 ms 后写入 `~/.dsh/dsh-heipm/theme.json`，所有窗口共用一份。
-- 某一项停在「跟随主题」时，回落到 DSH 自己的主题令牌；非法值按「跟随主题」处理。
-- 页面顶部有五块实时预览（选中项 / 按钮 / 表头 / 步骤 / 边框），每个颜色行下方写明它影响哪里。
-- 设置页自身**只用宿主令牌**，不跟这套主题走——配色改得再花，设置页仍可读。
-- 亮暗共用一套值；`color-mix()` 需要 Chromium 111+（DSH 当前版本满足）。
+```bash
+node scripts/migrate-quest.mjs "/path/to/project"
+```
+
+脚本保留旧文件，只向空 `quest.db` 导入。遇到非空库或多层嵌套旧条目会中止，应人工核对而不是删库重试；仅当退出码为 `0` 且输出 `mismatches=0` 才重新打开 DSH 核对需求数量、标题与状态。已有 SQLite 数据的项目无需迁移。
+
+**经验流程数据**：卡片主数据版本化保存，旧版本保留；反馈含 `notes`、`note_events`、`resolved_notes` 等表，启动时自动升级旧表。旧项目的 `procedures/` 文件不会被修改，可在面板里导入为私有草稿或迁移旧目录；默认 SQLite 模式下，全局 SQLite 是唯一正式知识库。
 
 ## 安全边界
 
-- 本地 HTTP 路由 `/dsh-heipm/api` 只接受同源 Host。
-- 文件读写限定在候选文件（`AGENTS.md` 等）与已注册项目的白名单路径内。
-- 单文件编辑上限 512 KB；保存携带版本号，冲突返回 409。
-- 主题文件只写在 `~/.dsh/dsh-heipm/theme.json`；坏 JSON 与非法色值一律回落默认。
-- 「删除工作区」只移除 DSH 中的登记，不删除目录、文件或会话记录。
+- 本地 HTTP 路由 `/dsh-heipm/api` 只接受同源请求，校验调用者身份，写操作只走 POST；图片资产路由 `/dsh-heipm/asset` 同样鉴权。
+- 约束与文件读写限定在候选文件与已注册项目的白名单路径内；单文件编辑上限 512 KB，保存携带版本号，冲突返回 409。
+- 主题只写全局 `~/.dsh/dsh-heipm/theme.json`，不接受非法颜色，圆角限制在 0–24 px。
+- 验收证据图片只从项目根内读取 `png / jpg / jpeg / gif / webp`，单张上限 16 MB，拒绝 SVG 与越界路径。
+- 「重命名」只改显示名；「删除工作区」只移除 DSH 登记，不删除目录、文件或会话记录。
 
 ## 开发
 
-零运行时依赖，测试只用 Node 内置模块：
+零第三方运行时依赖，测试只用 Node 内置模块，SQLite 使用 Node 内置 `node:sqlite`。
 
 ```bash
-npm test
+npm test                  # 全量测试：16 个脚本
+npm run test:procedures   # 经验流程专项
 ```
 
-测试覆盖任务存储和迁移、Agent 工具、路由、客户端渲染、界面美化、样式设置、工作区右键菜单及降级开关，完整列表见 `package.json` 的 `scripts.test`。
+测试覆盖任务存储、迁移、状态派生、批量与嵌套写入、Agent 工具、宿主路由、面板渲染、经验流程知识卡与反馈中心、界面美化、过程收纳、样式设置、工作区菜单及降级契约。发布到 npm 时，`prepublishOnly` 会自动运行 `npm test`。
+
+```text
+index.js                  Host 入口：面板 API、子插件开关、自动刷新与插件挂载
+client.js                 浏览器主入口：项目管理面板与共享样式
+client.procedures.js      经验流程客户端：知识卡、编辑器与反馈中心
+client.quest.js           任务清单客户端：任务树、证据、跟踪与布局
+client.settings.js        heipm 样式设置页
+client.workspace.js       侧边栏工作区右键菜单
+client.process.js         过程收纳：图标条、原位原文与动画
+procedures/               经验流程 Host 子插件：SQLite 卡库、反馈、提示词、工具、命令
+procedures/README.md      经验流程功能与数据口径
+quest-list/               任务清单 Host 子插件：技能、提示词与工具定义
+quest-list/README.md      任务清单功能与接口口径
+quest-store.js            任务 SQLite schema、查询、事务与状态派生
+quest-tools.js            quest_read / quest_write 工具
+ui-beautify/              界面美化子插件
+thinking/                 中文思考子插件
+templates/                写卡模板与辅助工具
+scripts/                  旧任务清单迁移脚本
+docs/                     宿主契约、存储说明与 README 截图资源
+test/                     零依赖测试
+```
+
+> 浏览器分块必须留在包根且命名为 `client.*.js`，这是 DSH `client-modules` 的硬约束；Host 子插件入口放在各自目录。新增的 `procedures/README.md`、`quest-list/README.md` 与截图资源随包发布。
 
 ## 兼容性
 
-- DSH 和 Node 范围见[安装](#安装)；Cordis `~4.1.0 || ~4.2.0`。对 DSH 0.3 系列声明支持 `>=0.3.0-rc.1 <0.4.0-0`。
-- 客户端插件依赖 `slots`、`locale`、`workspaces` 服务；样式设置页依赖 `settings.section` 槽位；右键菜单依赖侧边栏工作区行的 `data-row-key`。
-- 过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
-- 所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)；DSH 升级后按该文档逐项核对。
-- 某个 UI 特性异常时可一键关闭，刷新后回到宿主原生行为：
+- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`，Cordis `~4.1.0 || ~4.2.0`，Node `^22.19 || >=24`；自行安装 Node 时还要满足宿主要求。
+- 客户端界面依赖宿主提供的 `slots`、`locale`、`workspaces` 服务；样式设置页依赖 `settings.section` 槽位；工作区右键菜单依赖侧边栏工作区行的 `data-row-key`。过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
+- 宿主契约缺失时失败关闭。所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)，升级 DSH 后按文档逐项核对。
+- 个别 UI 特性异常时可一键降级，刷新后回到宿主原生行为：
 
   ```js
   localStorage.setItem('dsh-heipm:ui:disabled:v1', JSON.stringify(['process-shelf']))
   ```
 
-  可用 id：`workspace-menu`、`process-shelf`。
+  可用 id：`workspace-menu`、`process-shelf`。它们只关闭对应界面增强，不替代子插件开关。
+
+## 来源与致谢
+
+- **经验流程**的原始提示词、知识卡格式与「开工前按任务词定向查卡」约定来自 [DSH-agent-procedures](https://github.com/MiHjy12138/DSH-agent-procedures)。dsh-heipm 把它改造成全局 SQLite 知识卡库、检索 / 上报工具与反馈中心，并按本插件的数据契约重新接线。
+- **中文思考**的提示词文本源自 [dsh-thinking-language](https://github.com/liangzz1998/dsh-thinking-language)（MIT，Copyright (c) liangzz1998）。本插件把它收编成默认关闭的 `thinking/` 子插件，并适配当前宿主的三通道注入。
+- 工程判断参考了 [UB mode](https://github.com/unclebob/ub-mode)（Uncle Bob）与 [AI Coding 的第一性](https://www.bilibili.com/opus/1261918888325545988)，感谢上游作者与公开材料。
 
 ## License
 
-MIT © 2026 heiqisang and the dsh-heipm contributors，见 [LICENSE](LICENSE)。
+[MIT](LICENSE) © 2026 heiqisang and the dsh-heipm contributors.
