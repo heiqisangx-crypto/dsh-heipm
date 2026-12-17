@@ -67,12 +67,44 @@ try {
   assert.equal(resolved.history.at(-1).action, 'resolve')
   assert.equal(resolved.history.at(-1).actor, 'card')
 
-  add('cardfix', '第二条待修反馈', { card: 'a' })
+  const fix2Add = add('cardfix', '第二条待修反馈', { card: 'a' })
   const fix2 = backend.listFeedback().items.find(item => item.note === '第二条待修反馈')
   const bbRev = lookupCard(db, 'bb').rev
   assert.throws(() => backend.mutate('P1', { op: 'save', name: 'bb', rev: 1, reviewed: true, scope: 'global', card: backend.fields('bb').card, feedbackSeq: fix2.seq }), /不一致/)
   assert.equal(lookupCard(db, 'bb').rev, bbRev, 'failed card save must roll back the card version')
   assert.equal(backend.listFeedback().items.find(item => item.id === fix2.id).status, 'open', 'mismatched feedback must stay open')
+
+  const beforeInboxRev = lookupCard(db, 'a').rev
+  const inboxFix = { path: fix2Add.target, line: fix2Add.line, text: fix2Add.text }
+  assert.equal(fix2Add.seq, fix2.seq, 'addNote returns the feedback seq for feedbackSeq consumers')
+  assert.throws(() => backend.mutate('P1', { op: 'update', name: 'a', id: cardA.id, rev: beforeInboxRev, reviewed: true, scope: 'global', body: '# Sample\nStale', inbox: { ...inboxFix, text: 'wrong' } }), /Stale inbox/)
+  assert.equal(lookupCard(db, 'a').rev, beforeInboxRev, 'a stale cardfix snapshot must roll back the card update')
+  assert.equal(backend.listFeedback().items.find(item => item.id === fix2.id).status, 'open')
+  const inboxUpdated = backend.mutate('P1', { op: 'update', name: 'a', id: cardA.id, rev: beforeInboxRev, reviewed: true, scope: 'global', body: '# Sample\nUpdated via inbox', inbox: inboxFix })
+  assert.equal(inboxUpdated.rev, beforeInboxRev + 1)
+  assert.equal(inboxUpdated.archived, true)
+  const resolvedByInbox = backend.listFeedback().items.find(item => item.id === fix2.id)
+  assert.equal(resolvedByInbox.status, 'resolved', 'cardfix inbox snapshot must archive the feedback')
+  assert.equal(resolvedByInbox.resolvedBy, 'card')
+  assert.equal(resolvedByInbox.linkedRev, inboxUpdated.rev)
+
+  const fix3Add = add('cardfix', '第三条待修反馈', { card: 'a' })
+  const beforeSetRev = lookupCard(db, 'a').rev
+  const setWithSeq = backend.mutate('P1', { op: 'set', name: 'a', rev: beforeSetRev, reviewed: true, scope: 'global', field: 'summary', value: '用 feedbackSeq 修卡', feedbackSeq: fix3Add.seq })
+  assert.equal(setWithSeq.feedbackResolved, true, 'set must accept feedbackSeq')
+  assert.equal(setWithSeq.rev, beforeSetRev + 1)
+  const resolvedBySeq = backend.listFeedback().items.find(item => item.id === 'note:' + fix3Add.seq)
+  assert.equal(resolvedBySeq.status, 'resolved')
+  assert.equal(resolvedBySeq.linkedRev, setWithSeq.rev)
+
+  const fix4Add = add('cardfix', '第四条待修反馈', { card: 'a' })
+  const beforeSetInboxRev = lookupCard(db, 'a').rev
+  const setWithInbox = backend.mutate('P1', { op: 'set', name: 'a', rev: beforeSetInboxRev, reviewed: true, scope: 'global', field: 'meta.适用范围', value: '用 inbox 修卡', inbox: { path: fix4Add.target, line: fix4Add.line, text: fix4Add.text } })
+  assert.equal(setWithInbox.archived, true, 'set must accept cardfix inbox snapshots')
+  assert.equal(setWithInbox.rev, beforeSetInboxRev + 1)
+  const resolvedBySetInbox = backend.listFeedback().items.find(item => item.id === 'note:' + fix4Add.seq)
+  assert.equal(resolvedBySetInbox.status, 'resolved')
+  assert.equal(resolvedBySetInbox.linkedRev, setWithInbox.rev)
 
   const inbox = backend.listNotes('P1')
   const line = inbox.items.find(item => item.text.includes('新坑'))

@@ -103,6 +103,13 @@ try {
   const item = backend.inventory().items.find(r=>r.slug==='new')
   assert.equal(item.version,2)
   assert.equal(item.content,update.body)
+  assert.ok(tools.get('proc_card').parameters.properties.feedbackSeq, 'proc_card must expose feedbackSeq to agents')
+  const fixTool = await call('proc_inbox_add', { kind: 'cardfix', card: 'a', note: 'tool path cardfix' })
+  assert.equal(typeof fixTool.seq, 'number', 'proc_inbox_add must return the feedback seq')
+  const aRead = await call('proc_card', { op: 'read', name: 'a' })
+  const setFix = await call('proc_card', { op: 'set', name: 'a', rev: aRead.rev, reviewed: true, field: 'summary', value: 'tool inbox', inbox: { path: fixTool.target, line: fixTool.line, text: fixTool.text } })
+  assert.equal(setFix.archived, true)
+  assert.equal(backend.listFeedback().items.find(row => row.id === 'note:' + fixTool.seq).status, 'resolved', 'proc_card set must consume a cardfix inbox snapshot')
   const del = {op:'delete',name:item.slug,id:item.id,rev:item.version}
   assert.throws(()=>backend.mutate('B',del),/confirmation/)
   assert.throws(()=>backend.mutate('B',{...del,scope:'global',rev:1}),/Stale/)

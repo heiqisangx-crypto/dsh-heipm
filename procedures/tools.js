@@ -546,6 +546,7 @@ const INBOX_ADD_OUTPUT = {
     path: { type: 'string' },
     line: { type: 'number' },
     text: { type: 'string' },
+    seq: { type: 'number' },
     pending: { type: 'number' },
     merged: { type: 'boolean' },
     target: { type: 'string' },

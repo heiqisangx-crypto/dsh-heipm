@@ -97,13 +97,13 @@ DSH 侧边栏 → **项目管理** → 选择项目 → **任务清单**。
 | `op` | 参数 | 行为 |
 | --- | --- | --- |
 | `add_req` | `title` | 新建需求，自动分配 `r<seq>` 与顺序号；初始 `state` 为 `empty` |
-| `add_item` | `requirementId` + `title`，可选 `parentId`；或传 `items` 任务树 | 新增叶子或子树；`items` 可多层，整棵树一次事务、一次修订；空标题分支连同子树跳过并写入 `failed`，最多 200 个节点 |
+| `add_item` | `requirementId` + `title`，可选 `parentId`；或传 `items` 任务树（同样可配 `parentId` 挂到已有父节点下） | 新增叶子或子树；`items` 可多层，整棵树一次事务、一次修订；空标题分支连同子树跳过并写入 `failed`，最多 200 个节点 |
 | `set_state` | `itemId` + `state`，挂起时加 `reason`；或 `itemIds` 批量（共用一个 `reason`） | 只允许改叶子；目标可为 `open` / `running` / `awaiting` / `done` / `suspended`，任意来源状态均可切换。`suspended` 必须给非空 `reason`，服务端记录 `suspendedAt`；切到其他状态会清空当前挂起原因和时间；批量一次事务、一次修订，最多 200 个 id |
 | `set_evidence` | `itemId` 或 `itemIds` + `evidence` | 写入或清空证据；允许给中间节点写证据；批量规则同上，最多 200 个 id |
 | `remove` | `itemId` | 删除任务节点或需求；接口保留，但流程约定归面板操作，agent 不调用 |
 
 - `quest_write` 返回 `{ ok: true, result }`；单条写入遇到未知 id 直接报错；批量写入跳过未知 id 或带子任务的中间节点，并在 `failed` 中逐项说明。
-- `add_item` 用 `items` 批量建树时返回新增数量、ids 与失败路径；空批量、空树、超过上限均拒绝，全被跳过时不递增修订号。
+- `add_item` 用 `items` 批量建树时返回新增数量、ids、失败路径与生效的 `parentId`；空批量、空树、超过上限均拒绝，全被跳过时不递增修订号。
 - 所有写入使用 `BEGIN IMMEDIATE` 事务；`meta.revision` 随有效写入递增，用于面板并发校验与前台自动刷新。
 - 两个工具只在 `dsh-heipm-quest-list` 运行时由主插件注册；native 预设直接可见，在 PTC 预设里可按宿主约定从运行时调用。
 

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import { migrateQuest } from '../scripts/migrate-quest.mjs'
 import {
-  openQuestDb, readTree, addRequirement, addItem,
+  openQuestDb, readTree, addRequirement, addItem, addItems,
   setItemState, setItemsState, setItemEvidence, removeNode, importRequirements, getRevision,
 } from '../quest-store.js'
 
@@ -362,6 +362,29 @@ ok('batch suspend requires a reason, writes only valid leaves once, and clears o
 })
 db4.close()
 }
+
+const db5 = openQuestDb(path.join(dir, 'nested-items.db'))
+ok('addItems hangs the tree under parentId and validates it', () => {
+  addRequirement(db5, '批量挂载')
+  const parent = addItem(db5, 'r1', '父节点')
+  const other = addRequirement(db5, '另一个需求')
+  const otherParent = addItem(db5, other.id, '别处父节点')
+  const before = getRevision(db5)
+  const out = addItems(db5, 'r1', [{ title: '子一', items: [{ title: '孙一' }] }, { title: '子二' }], parent.id)
+  assert.equal(out.added, 3)
+  assert.equal(out.parentId, parent.id)
+  assert.deepEqual(out.failed, [])
+  assert.equal(getRevision(db5), before + 1)
+  const tree = readTree(db5)
+  assert.equal(tree.requirements[0].items.length, 1)
+  assert.equal(tree.requirements[0].items[0].id, parent.id)
+  assert.deepEqual(tree.requirements[0].items[0].children.map(child => child.title), ['子一', '子二'])
+  assert.deepEqual(tree.requirements[0].items[0].children[0].children.map(child => child.title), ['孙一'])
+  assert.throws(() => addItems(db5, 'r1', [{ title: 'x' }], otherParent.id), /another requirement/)
+  assert.throws(() => addItems(db5, 'r1', [{ title: 'x' }], 'r99-i9'), /Unknown parent/)
+  assert.equal(getRevision(db5), before + 1, 'invalid parents write nothing')
+})
+db5.close()
 
 await rm(dir, { recursive: true, force: true })
 console.log(`quest-store: ${passed} ok`)

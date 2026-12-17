@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { findTwin } from './tools.js'
 import { lookupCard, transaction } from './store.js'
 
@@ -105,8 +105,9 @@ export function createNotes(db, directory) {
     const { id, item, items, duplicate, merged, reopened } = key
     const path = snapshot(project, kind, id, items)
     const out = { ok: true, duplicate, line: item.line, text: item.text }
+    if (item.seq != null) out.seq = item.seq
     if (reopened) out.reopened = true
-    if (kind !== 'pit') return { ...out, target: path, hint: '已记录在项目私有反馈中（待整理，不是知识卡）；要入卡须加载 procedures-writing，用 proc_card read→update 合并正文并在保存时消费此条。路径为只读快照。' }
+    if (kind !== 'pit') return { ...out, target: path, hint: '已记录在项目私有反馈中（待整理，不是知识卡）；用 proc_card update/set/save 保存卡片时传 feedbackSeq: seq，或用 target/line/text 合成 inbox，即可归档此条。路径为只读快照。' }
     const tip = 'inbox 只是待整理，不是知识卡；要入卡须加载 procedures-writing，用 proc_card read→update 合并正文并在保存时消费此条。'
     if (merged) Object.assign(out, { merged: true, hint: '与已有记录相似，未新增。' + tip })
     else if (items.length > 30) out.hint = '待整理超过 30 条，请先整理。' + tip
@@ -116,12 +117,29 @@ export function createNotes(db, directory) {
 
   function resolveNote(project, expected, version) {
     if (!db.isTransaction) throw new Error('Transaction required')
-    const items = rows(project, 'pit', '')
-    const item = items.find(row => row.line === expected.line)
-    if (!item || item.text !== expected.text || snapshot(project, 'pit', '', items) !== expected.path) throw new Error('Stale inbox snapshot')
-    const token = item.token || 'note:' + randomUUID()
-    db.prepare('INSERT INTO resolved_notes(token,project,text,id,rev) VALUES(?,?,?,?,?)').run(token, project, item.text, version.id, version.rev)
-    if (!item.token) db.prepare('DELETE FROM notes WHERE project=? AND seq=?').run(project, item.seq)
+    const path = String(expected?.path || '')
+    const kind = /^(pit|cardfix)-[0-9a-f]{64}\.md$/.exec(basename(path))?.[1]
+    if (kind === 'pit') {
+      const items = rows(project, 'pit', '')
+      const item = items.find(row => row.line === expected.line)
+      if (!item || item.text !== expected.text || snapshot(project, 'pit', '', items) !== expected.path) throw new Error('Stale inbox snapshot')
+      const token = item.token || 'note:' + randomUUID()
+      db.prepare('INSERT INTO resolved_notes(token,project,text,id,rev) VALUES(?,?,?,?,?)').run(token, project, item.text, version.id, version.rev)
+      if (!item.token) db.prepare('DELETE FROM notes WHERE project=? AND seq=?').run(project, item.seq)
+      return
+    }
+    if (kind === 'cardfix') {
+      const cards = db.prepare("SELECT DISTINCT card FROM notes WHERE project=? AND kind='cardfix'").all(project)
+      for (const { card } of cards) {
+        const items = rows(project, 'cardfix', card)
+        const item = items.find(row => row.line === expected.line)
+        if (!item || item.text !== expected.text || snapshot(project, 'cardfix', card, items) !== expected.path) continue
+        resolveCardfix(project, item.seq, version)
+        return
+      }
+      throw new Error('Stale inbox snapshot')
+    }
+    throw new Error('这种反馈不能随卡片保存消费：' + (kind || '未知来源'))
   }
 
   const readFeedback = db.prepare("SELECT n.seq,n.project,n.kind,n.card,n.note,n.text,n.status,n.tool,n.created_at,n.updated_at,n.resolved_at,n.resolved_by,n.resolution,n.linked_rev,v.name AS card_name FROM notes n LEFT JOIN cards c ON c.id=n.card AND c.deleted=0 LEFT JOIN versions v ON v.id=c.id AND v.rev=c.rev ORDER BY n.seq")

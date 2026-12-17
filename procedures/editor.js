@@ -5,6 +5,21 @@ import { renderCardMarkdown } from './model.js'
 export function createEditor(db, notes, hooks = {}) {
   const LIST_FIELDS = { triggers: 'string', anchors: 'string', checks: 'string', notes: 'string' }
 
+  // 一次保存最多归档一条反馈（inbox 快照或反馈编号二选一）。
+  function archiveFeedback(project, input, version) {
+    if (input.inbox != null && input.feedbackSeq != null) throw new Error('inbox 与 feedbackSeq 只能提交一个')
+    if (input.feedbackSeq != null) {
+      if (typeof notes.resolveCardfix !== 'function') throw new Error('反馈归档不可用')
+      notes.resolveCardfix(project, input.feedbackSeq, version)
+      return { feedbackResolved: true }
+    }
+    if (input.inbox) {
+      notes.resolveNote(project, input.inbox, version)
+      return { archived: true }
+    }
+    return { archived: false }
+  }
+
   // File sync: export writes artifacts, apply must be confirmed explicitly.
   function syncOp(input) {
     if (!hooks.sync) throw new Error('文件同步不可用')
@@ -16,7 +31,7 @@ export function createEditor(db, notes, hooks = {}) {
   }
 
   function editCard(project, input) {
-    const { op, name, body, rev, inbox } = input
+    const { op, name, body, rev } = input
     if (op === 'export' || op === 'changes' || op === 'apply') return syncOp(input)
     if (op === 'pending' || op === 'inspect' || op === 'publish' || op === 'reject') return review(project, input)
     if (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\\/:*?"<>|]/.test(name)) throw new Error('Invalid name')
@@ -33,8 +48,7 @@ export function createEditor(db, notes, hooks = {}) {
       const current = op==='update' ? lookupCard(db,name) : null
       if (op==='update' && (!current || current.rev!==rev || current.id!==input.id)) throw new Error('Stale card')
       const saved = insertVersion(db,{id:current?.id,rev,name:current?.name ?? name,body,reviewed:true,source:project})
-      if (inbox) notes.resolveNote(project,inbox,saved)
-      return { ...saved, archived:Boolean(inbox) }
+      return { ...saved, ...archiveFeedback(project, input, saved) }
     })
   }
   function setField(project, name, input) {
@@ -76,7 +90,10 @@ export function createEditor(db, notes, hooks = {}) {
       })
     } else throw new Error('不支持的字段：' + field)
     const body = renderCardMarkdown(card)
-    const saved = transaction(db, () => insertVersion(db, {...row, body, source: project, reviewed: true}))
+    const saved = transaction(db, () => {
+      const version = insertVersion(db, {...row, body, source: project, reviewed: true})
+      return { ...version, ...archiveFeedback(project, input, version) }
+    })
     return { ...saved, field }
   }
 
@@ -117,11 +134,7 @@ export function createEditor(db, notes, hooks = {}) {
     const base = row ? { ...row } : { name: name.trim() }
     const saved = transaction(db, () => {
       const version = insertVersion(db, { ...base, body, source: project, reviewed: true })
-      if (input.feedbackSeq != null) {
-        if (typeof notes.resolveCardfix !== 'function') throw new Error('反馈归档不可用')
-        notes.resolveCardfix(project, input.feedbackSeq, version)
-      }
-      return version
+      return { ...version, ...archiveFeedback(project, input, version) }
     })
     return { ...saved, field: 'card', feedbackResolved: input.feedbackSeq != null }
   }
@@ -167,9 +180,10 @@ export function registerEditor(ctx,backend,projectOf) {
       value:{description:'set 的新值；数组字段传数组，删 meta 传 null'},
       name:{type:'string'},body:{type:'string'},reviewed:{type:'boolean'},
       id:{type:'string'},rev:{type:'integer'},limit:{type:'integer'},
-      inbox:{type:'object',additionalProperties:false,required:['path','line','text'],properties:{
+      inbox:{type:'object',description:'待整理快照条目（path/line/text）；pit 与 cardfix 快照均可，保存时归档。与 feedbackSeq 二选一',additionalProperties:false,required:['path','line','text'],properties:{
         path:{type:'string'},line:{type:'integer'},text:{type:'string'},
       }},
+      feedbackSeq:{type:'integer',description:'cardfix 反馈编号；随本次 create/update/set/save 保存归档，保存失败会回滚'},
     }},
     output:{schema:{type:'object'},render:(_,value)=>[{type:'text',text:JSON.stringify(value)}]},
     async execute(args,exec) { return backend.editCard(projectOf(ctx,exec),args) },

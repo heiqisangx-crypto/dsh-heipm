@@ -114,7 +114,7 @@ const WRITE_SCHEMA = {
     },
     parentId: {
       type: 'string',
-      description: 'Parent task id for add_item. Omit to add a top-level task; nest as deep as needed.',
+      description: 'Parent task id for add_item. Applies to the single title or the top-level nodes of items; omit to add at top level.',
     },
     title: {
       type: 'string',
@@ -434,7 +434,7 @@ export function writeQuestTool(getDb) {
       }
       if (op === 'add_item') {
         if (!args.requirementId) throw new Error('add_item needs a requirementId')
-        if (Array.isArray(args.items)) return { ok: true, result: addItems(db, args.requirementId, capTree(args.items)) }
+        if (Array.isArray(args.items)) return { ok: true, result: addItems(db, args.requirementId, capTree(args.items), args.parentId) }
         if (!args.title) throw new Error('add_item needs a title')
         return { ok: true, result: addItem(db, args.requirementId, args.title, args.evidence, args.parentId) }
       }

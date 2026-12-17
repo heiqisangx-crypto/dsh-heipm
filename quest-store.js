@@ -242,12 +242,18 @@ export function addItem(db, requirementId, title, evidence, parentId) {
 
 /**
  * 批量建子任务：一棵树一次事务、一次 revision。
- * 标题为空的节点连同它的子树一起跳过，路径写进 failed；parentId 由树决定。
+ * 标题为空的节点连同它的子树一起跳过，路径写进 failed；顶层挂到 parentId（缺省挂根），更深层由树决定。
  */
-export function addItems(db, requirementId, tree) {
+export function addItems(db, requirementId, tree, parentId) {
   return inTransaction(db, () => {
     const req = db.prepare('SELECT id FROM requirement WHERE id = ?').get(requirementId)
     if (!req) throw new Error('Unknown requirement: ' + requirementId)
+    let parent = null
+    if (parentId) {
+      parent = db.prepare('SELECT * FROM item WHERE id = ?').get(parentId)
+      if (!parent) throw new Error('Unknown parent: ' + parentId)
+      if (parent.requirement_id !== requirementId) throw new Error('Parent belongs to another requirement')
+    }
     const row = db.prepare('SELECT COALESCE(MAX(sort), 0) AS sort FROM item WHERE requirement_id = ?').get(requirementId)
     let sort = Number(row.sort)
     const added = []
@@ -266,13 +272,13 @@ export function addItems(db, requirementId, tree) {
         if (Array.isArray(node.items) && node.items.length) walk(node.items, id, path + '.items')
       })
     }
-    walk(Array.isArray(tree) ? tree : [], null, 'items')
+    walk(Array.isArray(tree) ? tree : [], parent ? parent.id : null, 'items')
     // 一条都没插成功就别顶 revision，空跑不该让人以为清单变了。
     if (added.length) {
       refreshRequirementState(db, requirementId)
       bumpRevision(db)
     }
-    return { added: added.length, ids: added.map(entry => entry.id), failed }
+    return { added: added.length, ids: added.map(entry => entry.id), failed, parentId: parent ? parent.id : null }
   })
 }
 

@@ -105,9 +105,9 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 | 工具 | 当前作用 |
 | --- | --- |
 | `proc_find` | 多短 tag 定向检索知识卡，返回卡名、适用范围、流程/验券摘要、健康度等；未命中会提示拆词重查 |
-| `proc_card` | 读卡、建卡、更新；审阅私有草稿（pending/inspect/publish）；导出/差异/回导（export/changes/apply）；保存时可消费 inbox 条目完成归档 |
+| `proc_card` | 读卡、建卡、更新；审阅私有草稿（pending/inspect/publish）；导出/差异/回导（export/changes/apply）；保存时可传 inbox 或 feedbackSeq 消费 `pit` / `cardfix` 反馈完成归档 |
 | `proc_report` | 上报某张卡的 success / fail / worse / skip，带原因或步数；维护健康度与首发步数基线；交付前可查 pending 漏报 |
-| `proc_inbox_add` | 记录一条反馈：默认 `pit` 新坑；`cardfix` 需传 `card`；`toolbug` 可选传 `tool` 记录工具名；均进入 SQLite 反馈存储并生成只读快照 |
+| `proc_inbox_add` | 记录一条反馈：默认 `pit` 新坑；`cardfix` 需传 `card`；`toolbug` 可选传 `tool` 记录工具名；均进入 SQLite 反馈存储并生成只读快照，返回反馈编号 `seq` |
 | `proc_inbox_list` | 列出当前项目仍待整理的 `pit` 反馈，返回行号和只读快照路径；不返回卡片待修、工具问题或已归档项 |
 
 ### 斜杠命令

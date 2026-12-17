@@ -63,7 +63,7 @@ whenToUse: 任务收尾发现够格的坑、用户说「记成卡 / 整理 inbox
 
 1. 记新坑：`proc_inbox_add(note)`；看待整理：`proc_inbox_list()`。工具没挂上才考虑别的路子，别自己找插入位置。
 2. 建卡：`proc_card({op:'create', name, body})`；改卡：先 `op:'read'` 拿 `id` 与 `rev`，再 `op:'update'`，版本冲突必须重读，不许盲目覆盖。
-3. 整理待办：从 `proc_inbox_list` 取 `path` 与选中项的 `line`、`text` 合成 `inbox` 对象随保存提交；快照过期要重查，保存失败不会消费待办。
+3. 整理待办：新坑从 `proc_inbox_list` 取 `path` 与选中项的 `line`、`text` 合成 `inbox`；`cardfix` 用 `proc_inbox_add` 返回的 `seq` 传 `feedbackSeq`，或用它的 `target`/`line`/`text` 合成 `inbox`。随 `proc_card` 的 `update`/`set`/`save` 提交，快照过期要重查，保存失败不会消费待办。
 4. 需要文件形态时（审阅、批量改）：`proc_card({op:'export', dir})` 导出，改完用 `changes` 看差异、`apply` 加 `confirm:true` 回导。**不要手写项目里的 .md 卡。**
 
 **待整理 ≠ 知识卡**：`proc_inbox_add` 只进 inbox。用户指出知识卡缺内容、或你已确认某张卡缺步骤且要生效时，本轮必须 `proc_card read → update` 把内容合并进正文，并在保存时把对应 inbox 条目一起提交消费；没改卡只能写“仅记 inbox，待整理”，不许说“已补记”。

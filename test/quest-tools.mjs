@@ -325,6 +325,37 @@ await ok('add_item takes a tree of tasks in one call', async () => {
   assert.equal(root[1].title, '兄弟步骤')
 })
 
+await ok('add_item items tree hangs under parentId', async () => {
+  const req = await write.execute({ op: 'add_req', title: '批量挂载' })
+  const parent = await write.execute({ op: 'add_item', requirementId: req.result.id, title: '父节点' })
+  const before = getRevision(db)
+  const out = await write.execute({
+    op: 'add_item',
+    requirementId: req.result.id,
+    parentId: parent.result.id,
+    items: [{ title: '子一', items: [{ title: '孙一' }] }, { title: '子二' }],
+  })
+  assert.equal(out.result.added, 3)
+  assert.equal(out.result.parentId, parent.result.id)
+  assert.equal(getRevision(db), before + 1, 'one bump for the whole tree')
+  const tree = await read.execute({ mode: 'requirement', requirementId: req.result.id, leafOnly: false })
+  assert.equal(tree.requirement.items.length, 1, 'the tree lands under the existing parent, not at the root')
+  const root = tree.requirement.items[0]
+  assert.equal(root.id, parent.result.id)
+  assert.deepEqual(root.children.map(child => child.title), ['子一', '子二'])
+  assert.deepEqual(root.children[0].children.map(child => child.title), ['孙一'])
+})
+
+await ok('add_item items validates parentId requirement ownership', async () => {
+  const a = await write.execute({ op: 'add_req', title: '父任务校验甲' })
+  const b = await write.execute({ op: 'add_req', title: '父任务校验乙' })
+  const other = await write.execute({ op: 'add_item', requirementId: b.result.id, title: '别处父节点' })
+  const before = getRevision(db)
+  await assert.rejects(() => write.execute({ op: 'add_item', requirementId: a.result.id, parentId: other.result.id, items: [{ title: 'x' }] }), /another requirement/)
+  await assert.rejects(() => write.execute({ op: 'add_item', requirementId: a.result.id, parentId: 'r99-i9', items: [{ title: 'x' }] }), /Unknown parent/)
+  assert.equal(getRevision(db), before, 'rejected parents leave the tree and revision untouched')
+})
+
 await ok('add_item skips a blank branch and reports its path', async () => {
   const req = await write.execute({ op: 'add_req', title: '坏枝' })
   const before = getRevision(db)
