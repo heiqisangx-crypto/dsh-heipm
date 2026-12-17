@@ -46,6 +46,9 @@ for (const phrase of ['proc_find','proc_report','proc_inbox_add','procedures-wri
 assert.ok(!section.text.includes('普通问答跳过'), 'proc_find is mandatory on every turn: no Q&A exemption')
 assert.match(section.text, /inbox 只是待整理、不是知识卡/)
 assert.match(section.text, /kind:'cardfix' \+ card/)
+assert.match(section.text, /知识卡待办必须本轮自己收口/)
+assert.match(section.text, /不等用户说修复/)
+assert.match(section.text, /toolbug 留给插件侧/)
 assert.match(section.text, /读了卡或命中适用流程但未采用/)
 assert.ok(!section.text.includes('不许搬原文'), 'rule 2 stays deleted: four sessions showed no correlation with behaviour')
 assert.ok(!section.text.includes('任务清单'), 'task list belongs to the quest-list sub-plugin, not here')
@@ -63,6 +66,7 @@ assert.equal(skills[0].name, 'procedures-writing')
 assert.ok(skills[0].description && skills[0].description.length > 10, 'skill needs a description')
 assert.ok(skills[0].content.includes('一张卡写四条'), 'skill carries card-writing rules')
 assert.ok(skills[0].content.includes('首发步数'), 'skill carries baseline-steps rule')
+assert.ok(skills[0].content.includes('不等用户') && skills[0].content.includes('feedbackSeq'), 'skill carries same-turn cardfix flow')
 
 assert.deepEqual(registered.map(entry => entry.name), ['proc-audit', 'proc-review', 'proc-scan', 'proc-stats', 'proc-probe', 'proc-find'])
 
@@ -200,6 +204,7 @@ assert.ok(addTool && listTool, 'both inbox tools must register')
 const firstAdd = await addTool.execute({ note: '改了不生效 → 先看有没有重启', projectPath: tempProject }, {})
 assert.equal(firstAdd.ok, true)
 assert.equal(firstAdd.duplicate, false)
+assert.match(firstAdd.hint, /本轮结束前必须分流/, 'pit must be triaged before the turn ends')
 assert.equal(addTool.output.render({}, firstAdd)[0].text, JSON.stringify(firstAdd), 'proc_inbox_add output must be compact JSON')
 const inboxPath = path.join(tempCards, '_inbox.md')
 assert.ok(existsSync(inboxPath), 'proc_inbox_add must create _inbox.md')
@@ -221,7 +226,8 @@ assert.equal(listTool.output.render({}, listed)[0].text, JSON.stringify(listed),
 
 // 积压提示：未超限不提，超限必须带 hint
 assert.equal(datedAdd.pending, 2, 'add must report pending count')
-assert.equal(datedAdd.hint, undefined, 'no hint while under the limit')
+assert.match(datedAdd.hint, /本轮结束前必须分流/, 'each new pit carries the same-turn triage instruction')
+assert.ok(!datedAdd.hint.includes('上限'), 'under-limit pit must not carry the backlog warning')
 for (let i = 0; i < 30; i++) await addTool.execute({ note: '灌水 ' + i, projectPath: tempProject }, {})
 const overAdd = await addTool.execute({ note: '超限之后的一条', projectPath: tempProject }, {})
 assert.equal(overAdd.ok, true, 'over the limit must still be written, never rejected')
@@ -251,6 +257,9 @@ assert.equal(anchorOnly.duplicate, false, 'sharing only the anchor word must not
 // ---- 三种出口：新坑 / 卡待修 / 工具 bug ----
 const fixAdd = await addTool.execute({ kind: 'cardfix', card: '工具-样例', note: '--check 返回 1 时先跑 --probe', projectPath: tempProject }, {})
 assert.ok(fixAdd.target.endsWith('工具-样例.md'), 'cardfix targets the card file')
+assert.equal(fixAdd.card.name, '工具-样例', 'cardfix returns the card name for same-turn repair')
+assert.ok(fixAdd.card.body.includes('# 工具-样例'), 'cardfix returns the full card body')
+assert.match(fixAdd.hint, /本轮立即修复/, 'cardfix tells the agent to repair now, not wait for the user')
 assert.ok(readFileSync(path.join(tempCards, '工具-样例.md'), 'utf8').includes('> **待修**：--check 返回 1 时先跑 --probe'),
   'cardfix writes a 待修 line into the card header')
 

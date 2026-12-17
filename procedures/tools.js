@@ -390,13 +390,13 @@ export function registerReportTool(ctx, backend) {
   }
   function reportResult({card, result, health, baseline, actual, delta, baselineUpdated, stepsReason}) {
       let hint = health.verdict === 'suspect'
-        ? '这张卡最近连续失败 ' + health.streak + ' 次，已标为疑似失效：下个 agent 别再照抄，先把它修好。'
+        ? '这张卡最近连续失败 ' + health.streak + ' 次，已标为疑似失效：下个 agent 别再照抄，先用 proc_inbox_add(kind:"cardfix", card) 记下并当轮修好。'
         : (health.verdict === 'worse' ? '这张卡最近让问题变大过，照做前先确认前提还成立。' : '')
       if (stepsReason) hint = (hint ? hint + ' ' : '') + stepsReason
       if (delta !== null && baseline > 0 && actual > Math.round(baseline * 1.5)) {
         hint = (hint ? hint + ' ' : '')
           + '本次走了 ' + actual + ' 步，卡里基线是 ' + baseline + ' 步（多 ' + delta + '）。'
-          + '照卡却绕了远路，说明卡漏了关键一步：用 proc_card read→update 把缺的步骤补进正式卡，并用 cardfix 记 inbox、保存时消费；inbox 只是待整理，不是知识卡，否则下个人还会绕。'
+          + '照卡却绕了远路，说明卡漏了关键一步：用 proc_inbox_add(kind:"cardfix", card) 记下缺口，按它返回的 card 与 feedbackSeq 在本轮立即 proc_card update 归档；否则下个人还会绕。'
       }
       if (baselineUpdated) {
         hint = (hint ? hint + ' ' : '')
@@ -521,7 +521,7 @@ const INBOX_ADD_SCHEMA = {
   properties: {
     note: { type: 'string', description: '一行笔记：现象 → 一句话解法；不用带日期、不用带「- 」前缀；尽量 ≤80 字，命令和关键值保留原样。一次写到位，别先随手记再回头重写。' },
     date: { type: 'string', description: '日期 YYYY-MM-DD，缺省今天' },
-    kind: { type: 'string', enum: ['pit', 'cardfix', 'toolbug'], description: 'pit=新坑（默认，进 _inbox.md）；cardfix=现有卡要补/改（要传 card，写进卡的「待修」行）；toolbug=插件工具自身出错（进 _toolbugs.md）' },
+    kind: { type: 'string', enum: ['pit', 'cardfix', 'toolbug'], description: 'pit=新坑（默认，进 _inbox.md）；cardfix=现有卡要补/改（要传 card；返回 card 的 id/rev/body 与 feedbackSeq，必须本轮立即改卡归档）；toolbug=插件工具自身出错（只记录，留给插件侧）' },
     card: { type: 'string', description: 'kind=cardfix 时的卡名（不带 .md）' },
     tool: { type: 'string', description: 'kind=toolbug 时的工具名（如 proc_report），用于反馈中心筛选' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
@@ -550,6 +550,16 @@ const INBOX_ADD_OUTPUT = {
     pending: { type: 'number' },
     merged: { type: 'boolean' },
     target: { type: 'string' },
+    feedbackSeq: { type: 'number' },
+    card: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        id: { type: 'string' },
+        rev: { type: 'number' },
+        body: { type: 'string' },
+      },
+    },
     hint: { type: 'string' },
   },
 }
@@ -566,7 +576,7 @@ const INBOX_LIST_OUTPUT = {
 export function registerInboxAddTool(ctx, backend) {
   const tool = {
     name: 'proc_inbox_add',
-    description: 'Append one line to the procedures inbox (_inbox.md, section "## 待整理"). Call it the moment you hit a pitfall — before the memory fades. Idempotent: the same note twice does not duplicate.',
+    description: 'Record a pitfall or card-fix ticket the moment you hit it. The returned ticket is NOT the end: cardfix must be fixed in this same turn via the returned card (id/rev/body) and feedbackSeq with proc_card update; pit must be triaged before this turn ends (enough evidence -> write/update a card and archive with inbox); toolbug is only recorded for the plugin side. Idempotent: the same note twice does not duplicate.',
     parameters: INBOX_ADD_SCHEMA,
     output: { schema: INBOX_ADD_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
@@ -586,7 +596,7 @@ export function registerInboxAddTool(ctx, backend) {
           ? readFileSync(bugFile, 'utf8').replace(/\s*$/, '\n')
           : '# 工具问题\n\n> 插件自身出错，不归项目卡库；修完删行。\n\n'
         writeFileSync(bugFile, prev + entry + '\n', 'utf8')
-        return { ok: true, target: bugFile, text: entry, hint: '记进 _toolbugs.md：这是工具问题，不占 inbox。' }
+        return { ok: true, target: bugFile, text: entry, hint: '记进 _toolbugs.md：这是插件自身问题，只记录，留给插件侧处理；项目工作区的 agent 不用修，不占 inbox。' }
       }
       if (kind === 'cardfix') {
         const cardName = String(args.card || '').replace(/\.md$/, '').trim()
@@ -599,15 +609,20 @@ export function registerInboxAddTool(ctx, backend) {
           ? cardText.replace(/^(>\s*\*\*待修\*\*[:：]\s*)(.+)$/m, '$1$2；' + note)
           : cardText.replace(/^(#\s*.+\n)/m, '$1\n' + fixLine + '\n')
         writeFileSync(cardFile, nextText, 'utf8')
-        return { ok: true, target: cardFile, line: fixLine, hint: '已写进卡头的「待修」行；改完卡把这一行删掉。' }
+        return {
+          ok: true, target: cardFile, line: fixLine,
+          card: { name: cardName, body: cardText },
+          hint: '必须在本轮立即修复，不要等用户说「修复」：直接改写 target 指向的卡片正文，改好后删掉卡头的「待修」行；当前是文件回退模式，没有 proc_card。',
+        }
       }
       const file = inboxFile(ctx, exec, args.projectPath)
       mkdirSync(path.dirname(file), { recursive: true })
       const content = existsSync(file) ? readFileSync(file, 'utf8') : INBOX_SEED
       const parsed = parseInbox(content)
       if (parsed.start < 0) throw new Error('inbox 缺少「' + INBOX_HEADING + '」标题，先手动补一行')
+      const tip = '本轮结束前必须分流这条新坑，不要等用户提醒：够格（复发 / 代价大 / 可复用流程）→ 按 procedures-writing 处理，并从 _inbox.md 删掉这一行（当前是文件回退模式，没有 proc_card）；不够格 → 保留并说明原因。'
       const duplicated = parsed.items.find(item => item.text.replace(/^-\s*\[\d{4}-\d{2}-\d{2}\]\s*/, '').trim() === note)
-      if (duplicated) return { ok: true, duplicate: true, path: file, line: duplicated.line, text: duplicated.text, pending: parsed.items.length }
+      if (duplicated) return { ok: true, duplicate: true, path: file, line: duplicated.line, text: duplicated.text, pending: parsed.items.length, hint: '与已有记录相同；又见一次说明它可能在复发。' + tip }
       /* 措辞不同也可能是同一个坑：强指纹与锚点都对上才合并，只对上强指纹的留给人工看。 */
       const twin = findTwin(parsed.items, note)
       if (twin) {
@@ -618,7 +633,7 @@ export function registerInboxAddTool(ctx, backend) {
         return {
           ok: true, duplicate: true, merged: true, path: file, line: twin.item.line,
           text: mergedLines[at], pending: parsed.items.length,
-          hint: '和已有第 ' + twin.item.line + ' 行是同一个坑（共享 ' + twin.strong.slice(0, 3).join(' / ') + '），已并成一条，没有新增行。',
+          hint: '和已有第 ' + twin.item.line + ' 行是同一个坑（共享 ' + twin.strong.slice(0, 3).join(' / ') + '），已并成一条，没有新增行。' + tip,
         }
       }
       const entry = '- [' + date + '] ' + note
@@ -629,7 +644,9 @@ export function registerInboxAddTool(ctx, backend) {
       const pending = parsed.items.length + 1
       const result = { ok: true, duplicate: false, path: file, line: at + 1, text: entry, pending }
       if (pending > INBOX_MAX) {
-        result.hint = '待整理已 ' + pending + ' 条（上限 ' + INBOX_MAX + '）：先把其中几条整理成经验卡、删掉对应行，再继续记。'
+        result.hint = '待整理已 ' + pending + ' 条（上限 ' + INBOX_MAX + '）：先把其中几条整理成经验卡、删掉对应行，再继续记。' + tip
+      } else {
+        result.hint = tip
       }
       return result
     },

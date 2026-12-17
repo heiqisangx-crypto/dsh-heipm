@@ -24,7 +24,7 @@ dsh-heipm is a project manager that runs inside DeepSeek Harness (DSH). Constrai
 
 - **See the whole project at a glance**: constraints, skills, knowledge cards and quest lists in one panel, with fuzzy search, per-section refresh and UI zoom.
 - **A task tree stored in SQLite**: one database per project, with nested subtasks, five explicit states, acceptance evidence and suspension reasons. `quest_read` and `quest_write` let agents read and write precisely instead of overwriting whole files.
-- **Experience that compounds**: global knowledge cards are shared across projects and support multi-tag retrieval, outcome reports and health metrics. New pitfalls, card fixes and tool issues flow into the **Feedback Center** with a full audit trail.
+- **Experience that compounds**: global knowledge cards are shared across projects and support multi-tag retrieval, outcome reports and health metrics. New pitfalls, card fixes and tool issues flow into the **Feedback Center** with a full audit trail; card-related tickets written by the agent are repaired and archived in the same turn, without waiting for the user to ask.
 - **A calmer session UI**: optional sub-plugins fold reasoning, tool calls and injected context into an icon strip, restyle conversation tables, and ask the model to think in Simplified Chinese.
 - **File-first and controllable**: zero third-party runtime dependencies, tasks stored with Node's built-in `node:sqlite`, version-checked saves, every optional sub-plugin can be disabled, and fragile UI features have a one-line kill switch.
 
@@ -75,9 +75,9 @@ Optional sub-plugin `dsh-heipm-procedures`, **off by default**. It turns proven 
 | Queue / type | What it records | How it flows |
 | --- | --- | --- |
 | Open | All unarchived new-pit, card-fix and tool issues | Live counts in the tab bar. Search by content, card name, tool name, source project or resolution; filter by project, status and last 7 / 30 / 90 days; sort oldest, newest or recently updated; refresh manually |
-| New pit `pit` | A pitfall or lesson that is not yet in a knowledge card | Manual resolve or dismiss requires a note. When `proc_card` absorbs it into a card, it is archived automatically and linked to the card version; such auto-archived raw notes are kept read-only |
-| Card fix `cardfix` | Something that needs correcting in an existing card | Open the target card editor from Fix card. Saving the card writes a new version and archives the feedback in the same transaction; saving the wrong card rolls everything back |
-| Tool issue `toolbug` | A fault or unexpected behaviour in plugin tools | Start progress if needed. Resolve requires a fix note or version; dismiss requires a reason |
+| New pit `pit` | A pitfall or lesson that is not yet in a knowledge card | Manual resolve or dismiss requires a note. When `proc_card` absorbs it into a card, it is archived automatically and linked to the card version; such auto-archived raw notes are kept read-only. The agent triages every new ticket before its turn ends and writes a card when it qualifies |
+| Card fix `cardfix` | Something that needs correcting in an existing card | Open the target card editor from Fix card. Saving the card writes a new version and archives the feedback in the same transaction; saving the wrong card rolls everything back. The agent also applies the fix in the same turn using the returned card id / rev / body and feedbackSeq |
+| Tool issue `toolbug` | A fault or unexpected behaviour in plugin tools | Start progress if needed. Resolve requires a fix note or version; dismiss requires a reason. Recorded only for the plugin side; the project workspace agent is not asked to fix it |
 | Archived | Resolved or dismissed history | Ordinary archived items can be reopened. Click a row to open the right-hand drawer with summary, related object, source project, state, owner/times and the complete history timeline |
 
 **Agent-side capabilities**
@@ -87,11 +87,11 @@ Optional sub-plugin `dsh-heipm-procedures`, **off by default**. It turns proven 
 | `proc_find` | Targeted retrieval with several short tags; returns card name, scope, procedure steps, verification checks and health. Applicability filtering is supported, and zero matches suggest splitting the tags |
 | `proc_card` | Read, create and update cards; review private drafts, publish or reject them; export, diff and re-import; consume feedback for archiving when saving a card |
 | `proc_report` | Report `success` / `fail` / `worse` / `skip` with a reason and step count for a card; maintains health and first-run baselines. Before delivery, check `pending` for unreported cards; next-run hints point at possible improvements |
-| `proc_inbox_add` / `proc_inbox_list` | Record and list pending pitfall notes. Optional kinds separate new pits, card fixes and tool issues; duplicates are detected and a read-only Markdown snapshot is written |
+| `proc_inbox_add` / `proc_inbox_list` | Record and list pending pitfall notes. Optional kinds separate new pits, card fixes and tool issues; duplicates are detected and a read-only Markdown snapshot is written. A cardfix reply includes the current card and feedbackSeq so the agent can fix it in the same turn; a pit reply requires same-turn triage |
 | `procedures-writing` skill | Loaded on demand for card-writing criteria, categories, scope, field requirements and legacy review rules |
 | Slash commands | `/proc-find` lookup, `/proc-scan` mine past sessions for lessons, `/proc-audit` static card-store audit, `/proc-review` usage by review window, `/proc-stats` freshness/hit rate/success rate/efficiency, `/proc-probe` check which cards a task phrase triggers, and `/proc-accept confirm [task or requirement id / session]` to start a retrospective only after explicit user acceptance |
 
-- Every turn should look up cards by task phase, follow the card, verify the result and report honestly; new pitfalls are recorded immediately. A card succeeds according to whether its prescribed workflow actually completed; whether the task ultimately ends done or suspended does not change card success.
+- Every turn should look up cards by task phase, follow the card, verify the result and report honestly; new pitfalls are recorded immediately. **Card-library tickets are closed in the same turn**: cardfix is updated immediately with the returned card and feedbackSeq, and pit is triaged before the reply (historical leftovers are not scanned); toolbug is left to the plugin side. A card succeeds according to whether its prescribed workflow actually completed; whether the task ultimately ends done or suspended does not change card success.
 - Storage defaults to `sqlite`. Sub-plugin option `storage` or environment variable `HEIPM_PROCEDURES_STORAGE` can switch to the legacy Markdown compatibility mode (`_inbox.md`, `_toolbugs.md` and so on). Optional context-injection and observation switches are off by default and are intended for advanced users studying retrieval quality.
 
 ### Session experience

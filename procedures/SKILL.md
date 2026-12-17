@@ -1,13 +1,23 @@
 ---
 name: procedures-writing
 description: 写经验卡、整理 inbox、跑卡库体检：把踩过的坑按字段落成正式卡并删掉 inbox 那行，或对现有卡做体检 / 触发验证 / 指标统计。
-whenToUse: 任务收尾发现够格的坑、用户说「记成卡 / 整理 inbox」、或要跑 proc-audit / proc-scan / proc-review / proc-stats / proc-probe 时。
+whenToUse: proc_inbox_add 返回了 pit / cardfix 待办（必须本轮处理，不等用户说修复或整理），或用户说「记成卡 / 整理 inbox」、要跑 proc-audit / proc-scan / proc-review / proc-stats / proc-probe 时。
 ---
 
 # procedures-writing（写卡与维护）
 
-> **触发**：收尾整理 inbox / 用户让记成卡 / 要跑卡库体检。
+> **触发**：proc_inbox_add 返回 cardfix 或 pit 待办（当轮就处理，不等用户命令）/ 用户让记成卡 / 要跑卡库体检。
 > **位置**：卡片只存全局库 `~/.dsh/dsh-heipm/procedures.db`，同一系统用户的**所有项目共用**；待整理与统计也在库里。项目里不再有卡片文件。
+
+## 零、待办自动收口（不等用户指令）
+
+`proc_inbox_add` 返回的是待办，不是终点。本轮写下的知识卡待办必须**当轮处理完再结束**；只看本轮返回的，不主动翻历史遗留。
+
+- **cardfix**：返回里的 `card` 已带 `name`、`id`、`rev`、`body`，并给了 `feedbackSeq`。直接改 `card.body`（完整正文），立即调 `proc_card({op:'update', name, id, rev, body, reviewed:true, feedbackSeq})`；保存成功会自动归档这条待修。**不用再 `proc_card read`，不用另查流程，也不用等用户说「修复」**。保存返回 Stale card 时重新 read 后重做。
+- **pit**：回到本轮 `proc_inbox_add` 的返回逐条判断。够格（复发两次以上 / 代价大 / 可复用的正确流程）→ 用 `proc_card` 的 `create` 或 `update` 写入正式卡，保存时用 `inbox:{path,line,text}` 归档这条；不够格 → 留在 inbox，并在回复里说明原因。
+- **toolbug**：只记录在 `_toolbugs.md` / 反馈中心，留给插件侧处理；项目工作区的 agent 不修插件。
+
+收尾前核对：本轮每个 `cardfix` 都应有归档结果（`feedbackResolved:true` 或 `archived:true`）；每个 `pit` 要么已入卡归档，要么明确说明保留原因。没改卡不能写「已补记」。
 
 ## 一、什么该入档（判据）
 

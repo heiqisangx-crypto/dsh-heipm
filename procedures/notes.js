@@ -73,11 +73,13 @@ export function createNotes(db, directory) {
     const stamp = nowIso()
     const key = transaction(db, () => {
       let id = ''
+      let currentCard = null
       if (kind === 'cardfix') {
         const name = String(card || '').replace(/\.md$/, '').trim()
         if (!name) throw new Error('kind=cardfix 需要 card')
-        id = lookupCard(db, name)?.id
-        if (!id) throw new Error('找不到卡：' + name)
+        currentCard = lookupCard(db, name)
+        if (!currentCard) throw new Error('找不到卡：' + name)
+        id = currentCard.id
       }
       const all = rows(project, kind, id, true)
       const openItems = all.filter(row => (row.status || 'open') === 'open').map((row, i) => ({ ...row, line: i + 3 }))
@@ -88,29 +90,53 @@ export function createNotes(db, directory) {
           db.prepare("UPDATE notes SET status='open', updated_at=?, resolved_at=NULL, resolved_by='', resolution='', linked_rev=NULL WHERE seq=?").run(stamp, exact.seq)
           event(exact.seq, 'reopen', exact.status, 'open', '', 'agent', stamp)
           const reopened = { ...exact, status: 'open', updated_at: stamp, line: openItems.length + 3 }
-          return { id, duplicate: true, reopened: true, item: reopened, items: [...openItems, reopened] }
+          return { id, currentCard, duplicate: true, reopened: true, item: reopened, items: [...openItems, reopened] }
         }
-        return { id, duplicate: true, item: lineItem, items: openItems }
+        return { id, currentCard, duplicate: true, item: lineItem, items: openItems }
       }
       const twin = kind === 'pit' && findTwin(openItems, note)
-      if (twin) return { id, duplicate: true, merged: true, item: twin.item, items: openItems }
+      if (twin) return { id, currentCard, duplicate: true, merged: true, item: twin.item, items: openItems }
       const text = '- [' + date + '] ' + note
       const info = db.prepare('INSERT INTO notes(project,kind,card,note,text,status,tool,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
         .run(project, kind, id, note, text, 'open', String(tool || '').trim(), stamp, stamp)
       const seq = Number(info.lastInsertRowid)
       event(seq, 'create', '', 'open', '', 'agent', stamp)
       const item = { seq, text, note, status: 'open', tool: String(tool || '').trim(), created_at: stamp, updated_at: stamp, line: openItems.length + 3 }
-      return { id, duplicate: false, item, items: [...openItems, item] }
+      return { id, currentCard, duplicate: false, item, items: [...openItems, item] }
     })
-    const { id, item, items, duplicate, merged, reopened } = key
+    const { id, currentCard, item, items, duplicate, merged, reopened } = key
     const path = snapshot(project, kind, id, items)
     const out = { ok: true, duplicate, line: item.line, text: item.text }
     if (item.seq != null) out.seq = item.seq
     if (reopened) out.reopened = true
-    if (kind !== 'pit') return { ...out, target: path, hint: '已记录在项目私有反馈中（待整理，不是知识卡）；用 proc_card update/set/save 保存卡片时传 feedbackSeq: seq，或用 target/line/text 合成 inbox，即可归档此条。路径为只读快照。' }
-    const tip = 'inbox 只是待整理，不是知识卡；要入卡须加载 procedures-writing，用 proc_card read→update 合并正文并在保存时消费此条。'
-    if (merged) Object.assign(out, { merged: true, hint: '与已有记录相似，未新增。' + tip })
-    else if (items.length > 30) out.hint = '待整理超过 30 条，请先整理。' + tip
+    if (kind === 'cardfix') {
+      const seq = item.seq
+      const fixOut = {
+        ...out,
+        target: path,
+        card: { name: currentCard.name, id: currentCard.id, rev: currentCard.rev, body: currentCard.body },
+        hint: '',
+      }
+      if (seq != null) {
+        fixOut.feedbackSeq = seq
+        fixOut.hint = '卡片待修已记录。必须在本轮立即修复，不要等用户说「修复」，也不用再查指令：按返回的 card.body 改写完整正文，然后调用 '
+          + 'proc_card({op:"update", name:"' + currentCard.name + '", id:"' + currentCard.id + '", rev:' + currentCard.rev
+          + ', reviewed:true, body:"<改写后的完整正文>", feedbackSeq:' + seq + '})。'
+          + '保存成功会自动归档此条；保存失败会回滚，卡片被改动过就重新 read 后再改。'
+      } else {
+        fixOut.hint = '卡片待修已记录。必须在本轮立即修复，不要等用户说「修复」：按返回的 card.body 改写完整正文，然后调用 '
+          + 'proc_card({op:"update", name:"' + currentCard.name + '", id:"' + currentCard.id + '", rev:' + currentCard.rev
+          + ', reviewed:true, body:"<改写后的完整正文>", inbox:{path:返回的 target, line:' + item.line + ', text:返回的 text}})。'
+          + '保存成功会自动归档此条。'
+      }
+      return fixOut
+    }
+    if (kind === 'toolbug') {
+      return { ...out, target: path, hint: '已记入项目私有反馈（工具问题）：这是插件自身问题，留给插件侧处理，项目工作区的 agent 不需要修。路径为只读快照。' }
+    }
+    const tip = '本轮结束前必须分流这条新坑，不要等用户提醒：够格（复发 / 代价大 / 可复用流程）→ 加载 procedures-writing，用 proc_card create/update 写入正式卡，保存时传 inbox:{path,line,text} 归档；不够格 → 保留并说明原因。'
+    if (merged) Object.assign(out, { merged: true, hint: '与已有记录相似，未新增；又见一次说明它可能在复发。' + tip })
+    else if (items.length > 30) out.hint = '待整理超过 30 条上限，请先整理。' + tip
     else out.hint = tip
     return { ...out, path, pending: items.length }
   }
