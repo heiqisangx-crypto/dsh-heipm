@@ -1,19 +1,16 @@
 # dsh-heipm 交接（2026-12-12；2026-12-20 更新）
 
-## 最新交接：完成整理邀请会话内嵌版已实机走通（2026-12-20 22:00 更新）
+## 最新交接：经验流程检索四组优化 + 完成邀请收尾（2026-12-20 22:50 更新）
 
-**结论：功能已完成并加载运行。** 内嵌卡片可见；点击「整理并汇报」投递最终自动授权消息，Agent 在限定范围自主整理并简短汇报，不再等用户逐项确认。`npm test` 退出码 0；版本号未改、未提交 git。
+**结论：今天全部改动已提交，用户已重启 DSH 加载；`npm test` 退出码 0，版本号未改。** 任务清单 660/660 done（其中 r154 最后 15 个 P1–P3 叶子按用户指示直接关闭，实际未开工）。完整状态见工作区 `D:/dsh-Workspace/dsh-ai-creator/.dsh/PROJECT/HANDOFF.md`。
 
-- **形态**：官方 `conversation.chat.node` 行，在本轮最终答复后作为最后一块；始终展开、无浮层、无关闭/收起；保留「暂不 / 整理并汇报」。未处理且用户发出下一条消息后，旧卡片保留但两按钮禁用；无新消息则在宿主进程存活期间持续可点。点击成功卡片消失，后续新任务完成产生新邀请。
-- **客户端** `client.js`：模块 `inject` 加 `uiConversation`；注册 `kind:'heipm-tidy-invite'`、`target:'chat'`，匹配 completed `turn/end`，锚点 `seq+0.2`（内置 turn-tail 为 +0.1），`groupTree:'turn'` 不随过程收纳折叠；`conversation.chat.node` 视图只匹配当前 `sessionId+turn` 的邀请，所有行共用 2 秒轮询；按钮请求中/锁定后 disabled，失败提示并保留；样式随组件渲染。旧 `shell.overlay`/`pm-tidy-toast` 已删。
-- **宿主** `index.js` + `procedures/tidy-invite.js`：监听 `agent/*`、`goal/changed`、`tools/result`、`session/event`；只认真实完成信号（目标完成、任务待验收、实质写入且收尾像完成），过滤闲聊/只读/失败/中止/子代理/纯知识卡维护/口头“假装完成”。邀请记录 `turn/workspace(session.header.cwd)/clickable`，默认不按时间过期；新直接用户消息锁定旧邀请并拒收请求；同意用 `agent.followup` 以 user source 投递，拒绝只移除邀请。
-- **最终自动回复** `tidyAcceptText(invite)`：带实际工作区路径、回合号和“用户已点击同意，授权你自行判断并直接完成整理”；范围只限属于本工作区、本次任务产生或直接影响本次任务的知识卡，禁止全库/其他项目/无关旧卡/历史反馈，归属不明只列疑点不改。授权直接新建、优化（主类型/Scope/工具依赖/引擎平台/正文/验证）、重命名、合并、删除；不需要再展示提案、逐项请示或等待确认；完成后只简短汇报卡名、动作与原因，无改动也说明。
-- **规则同步**：`procedures/SKILL.md`、`compact.md`、`prompt.md` 增加完成邀请自动授权例外，区别手动整理的保守默认；服务端/提示词改动需重启加载，最终版已由运行实例加载。
-- **测试**：`test/tidy-invite.mjs` 20 场景、`test/tidy-route.mjs`、`test/smoke.mjs` 的 `project+tidy-invite-row` 均通过；覆盖信号矩阵、锁定/不过期/发送失败、动态自动授权文案、官方节点锚点与按钮行为。
-- **实机与卡片维护**：第 11 轮点击后收到最终授权消息，Agent 自主优化 `工具-asar内文件读不出`、`插件-判断DSH是否重启`、`插件-分块返回样式却没人插入`，新建 `插件-完成邀请用真实信号并锚定会话行`、`插件-自动整理邀请写明范围与自主授权`；无重命名/合并/删除。
-- **边界**：一般任务识别仍是启发式兜底；口头“当作完成”或纯只读不会触发（`session-cafe6695-226b-4975-8914-2da022423e5e` 即此情况）。若要人工模拟完成，需另加显式测试触发，目前未做。邀请仅进程内内存，不保留历史回执。
-
-详细状态、测试边界与验收清单见工作区 `D:/dsh-Workspace/dsh-ai-creator/.dsh/PROJECT/HANDOFF.md`。
+- **完成邀请**：内嵌 `conversation.chat.node` 卡片「暂不 / 整理并汇报」，点击后向原会话投递限定范围的自动整理授权消息。旧的手动整理追问 `proc_tidy_hint` / `proc_card tidy_hint` 已删除，完成自审不再追加提问。
+- **适用范围与版本兼容**（`3a45a67`）：三态 `applicable/unknown/incompatible`；版本范围 `>= < ^ ~ x`；`工具依赖` 用 `|` 表示任一；面板标签与 excluded 原因统一。
+- **意图与阶段检索**（`129f846`）：`intent`（故障排查/验证验收/规则约束/说明问答/操作流程）在过滤后决定优先主类型；`recommendation` 展示原因；可选 `stage`；意图不明给 `clarify`；`maintenance:true` 不按用途加权。
+- **主流程引用与按需展开**（`b4ff633`）：卡头 `引用` 支持 `必需/验证/条件/脚本`；`proc_find` 只按意图/阶段展开相关引用（正常打包不铺开异常卡，失败命中触发词定位专项排障卡）；`proc_card({op:'references', name?})` 反向查找并检查循环/断链/改名/停用。
+- **提交**：`87c8ba5` 完成邀请 + 既有改动；`3a45a67` 适用范围；`129f846` 意图阶段；`b4ff633` 引用展开；`00c94db` 移除旧手动整理追问。
+- **边界**：微信小游戏等构建目标、多引擎同目录、工具版本探测仍未做；引用只展开一层且不继承主卡适用性；邀请仅宿主内存、启发式；15 个被关闭的 P1–P3 叶子未实现。
+- **测试**：`npm test` 通过；`test/tidy-invite.mjs` 21 项；`test/procedures-suite.mjs` 已含 eligibility / filter / intent / references 等。三份过程文档在工作区 `.dsh/PROJECT/docs/`。
 
 ---
 > **这一页只写三样**：没做完的 / 马上要做的 / 已知阻塞。已完成的不写 —— 提交记录在 git。
