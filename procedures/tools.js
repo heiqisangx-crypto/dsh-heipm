@@ -7,6 +7,7 @@ import { cardType, parseCardMarkdown } from './model.js'
 import { deriveApplicability } from './applicability.js'
 import { eligibility } from './eligibility.js'
 import { inferIntent } from './intent.js'
+import { parseReferences, expandReferences } from './references.js'
 import { projectProfile } from './profile.js'
 
 // Shared by search results and inventory. Never copy free-form instructions into labels.
@@ -861,6 +862,13 @@ function chineseFragments(words) {
   return parts
 }
 
+function cardFileReference(dir, name) {
+  if (!name || /[\\/]/.test(name) || name.includes('..')) return null
+  const file = path.join(dir, name + '.md')
+  if (!existsSync(file)) return null
+  try { return { name, body: readFileSync(file, 'utf8'), deleted: false } } catch { return null }
+}
+
 export function findCards(dir, keyword, limit = 5, backend, profile = {}, options = {}) {
   const words = [...new Set(String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean))]
   if (!words.length) return { total: 0, shown: 0, cards: [], hint: '给一个任务词，例如「拖动」「导出」「截图」' }
@@ -980,6 +988,22 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}, option
     /* 声明了脚本才带字段；exists=false 说明卡和脚本已经脱节。 */
     if (hit.script) card.script = backend ? backend.script(hit.script,dir) : scriptInfo(dir, hit.script)
     card.verdict = (backend ? backend.health(hit.id,hit.name) : cardHealth(file, hit.name)).verdict
+    const rawRefs = parseReferences(parseCardMarkdown(hit.raw).meta)
+    if (rawRefs.length) {
+      const references = expandReferences({
+        source: hit.name, refs: rawRefs,
+        resolve: name => backend?.reference ? backend.reference(name) : cardFileReference(dir, name),
+        context: {
+          query: keyword, signals: intent.signals,
+          error: intent.key === 'troubleshoot' || options.stage === 'error',
+          stageError: options.stage === 'error',
+          verify: intent.key === 'verify' || options.stage === 'test',
+          stageTest: options.stage === 'test',
+          limit: 6,
+        },
+      })
+      if (references.length) card.references = references
+    }
     return card
   })
   const hasFlow = cards.some(card => Array.isArray(card.flow))

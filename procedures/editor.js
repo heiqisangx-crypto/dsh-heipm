@@ -1,6 +1,7 @@
-import { insertVersion, lookupCard, transaction } from './store.js'
+import { insertVersion, lookupCard, sharedCards, transaction } from './store.js'
 import { readStructure } from './structure.js'
 import { cardType, parseCardMarkdown, renderCardMarkdown, setMetaHeader, validateType } from './model.js'
+import { analyzeReferences } from './references.js'
 
 export function createEditor(db, notes, hooks = {}) {
   const LIST_FIELDS = { triggers: 'string', anchors: 'string', checks: 'string', notes: 'string' }
@@ -96,6 +97,24 @@ export function createEditor(db, notes, hooks = {}) {
     return { total:rows.length, offset, limit, shown:cards.length, nextOffset:nextOffset < rows.length ? nextOffset : null, cards }
   }
 
+  function referenceReport(input) {
+    const cards = sharedCards(db)
+    const resolve = name => {
+      const clean = String(name ?? '').trim().normalize('NFC')
+      if (!clean) return null
+      const alias = db.prepare('SELECT id FROM aliases WHERE name=?').get(clean)
+      if (!alias) return null
+      const card = db.prepare('SELECT rev,deleted FROM cards WHERE id=?').get(alias.id)
+      if (!card) return null
+      const row = card.deleted
+        ? db.prepare('SELECT name,body FROM versions WHERE id=? ORDER BY rev DESC LIMIT 1').get(alias.id)
+        : db.prepare('SELECT name,body FROM versions WHERE id=? AND rev=?').get(alias.id, card.rev)
+      return row ? { name: row.name, body: row.body, deleted: Boolean(card.deleted) } : null
+    }
+    const target = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : null
+    return analyzeReferences(cards, { target, resolve })
+  }
+
   function editCard(project, input) {
     const { op, name, body, rev } = input
     if (op === 'export' || op === 'changes' || op === 'apply') return syncOp(input)
@@ -105,6 +124,7 @@ export function createEditor(db, notes, hooks = {}) {
     if (op === 'tidy_hint') return { question:'需要我帮你整理这次任务相关的知识卡吗？如果要，回复「要，帮我整理这次任务的知识卡」；需要先看改动方案也可以直接说。', reply:'要，帮我整理这次任务的知识卡', sent:false, changed:[] }
     if (op === 'list') return listCards(input)
     if (op === 'read') return readCard(input)
+    if (op === 'references') return referenceReport(input)
     if (typeof name !== 'string' || !name.trim()) throw new Error('缺少 name（卡名，不带 .md）')
     if (/[\x00-\x1f\\/:*?"<>|]/.test(name)) throw new Error('name 含非法字符：不能包含 \\ / : * ? " < > |')
     if (op === 'set') return setField(project, name, input)
@@ -371,9 +391,9 @@ export function createEditor(db, notes, hooks = {}) {
 export function registerEditor(ctx,backend,projectOf) {
   return ctx.tools.register({
     name:'proc_card',
-    description:'Read or edit shared cards. read accepts name or id and returns that card open feedback; add maintenance:true when reading only to maintain, audit, dedupe or backfill types so the read stays out of adoption stats and pending reports. Use op:list with offset/limit to enumerate all shared cards as summaries without direct database access. Use op:tidy_hint after finishing a real task when follow-up curation is worth offering: it only returns a fixed question for the user, never edits cards or sends a message. patch edits selected fields with a diff receipt (append/remove/set); save rewrites the whole card; set changes one field. create/update need a complete card body. feedbackSeqs archives several pit/cardfix tickets in the same save. review-pending lists private imported cards (old name pending is kept as an alias).',
+    description:'Read or edit shared cards. read accepts name or id and returns that card open feedback; add maintenance:true when reading only to maintain, audit, dedupe or backfill types so the read stays out of adoption stats and pending reports. Use op:list with offset/limit to enumerate all shared cards as summaries without direct database access. Use op:references (optional name) to list a card inline `引用` fields, find backlinks, and check broken/renamed/disabled references and cycles. Use op:tidy_hint after finishing a real task when follow-up curation is worth offering: it only returns a fixed question for the user, never edits cards or sends a message. patch edits selected fields with a diff receipt (append/remove/set); save rewrites the whole card; set changes one field. create/update need a complete card body. feedbackSeqs archives several pit/cardfix tickets in the same save. review-pending lists private imported cards (old name pending is kept as an alias).',
     parameters:{type:'object',additionalProperties:false,required:['op'],properties:{
-      op:{type:'string',enum:['list','tidy_hint','read','create','update','set','save','patch','review-pending','pending','inspect','publish','reject','export','changes','apply']},
+      op:{type:'string',enum:['list','tidy_hint','read','references','create','update','set','save','patch','review-pending','pending','inspect','publish','reject','export','changes','apply']},
       reason:{type:'string',description:'reject 时可写拒绝原因'},
       card:{type:'object',description:'meta.主类型 可单选流程、操作、排障、验证、约束、说明，标题无需前缀。save 的整卡字段：title/summary/meta/triggers/anchors/steps/checks/antipatterns/notes'},
       dir:{type:'string',description:'export/changes/apply 的导出目录绝对路径'},

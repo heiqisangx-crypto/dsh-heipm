@@ -103,6 +103,7 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 - 注册 `procedures-writing` 技能：写卡判据、分类与适用范围、字段要求、入卡与维护流程、旧卡审阅。
 - **知识卡待办当轮自动收口**：`proc_inbox_add` 返回 `cardfix` 时，直接给出 `card`（id / rev / body）与 `feedbackSeq`，agent 在同一轮调用 `proc_card update` 改卡并在保存时归档，不再等用户说「修复」，也不用再查修复指令；返回 `pit` 时要求本轮结束前分流（够格入卡并归档，不够格保留并说明原因）；`toolbug` 只记录，留给插件侧，并拆成 `dsh-heipm`（可到本地插件工作区修复）与其他插件（记录保留，按需处理，不要求专门工作区）两类。
 - **反馈工作流低摩擦入口**：`proc_feedback_list` 统一列出 pit / cardfix / toolbug，支持用 `kind:'toolbug'` + `plugin:'dsh-heipm'|'other'` 按归属筛选，返回稳定 `seq`、`plugin` 与卡名；`proc_card` 的 `feedbackSeqs` 支持一次保存批量归档，`patch` 支持字段级局部修改并返回 diff 摘要；`read` 支持按 `id`、返回该卡未归档反馈，`maintenance:true` 的维护/查重读卡不进入采用统计；`proc_report` 的 `readSeqs` 支持批量 skip。
+- **主流程引用与按需展开**：卡头 `引用` 支持 `必需=卡名`、`验证=卡名`、`条件=卡名@报错|失败`、`脚本=路径`；`proc_find` 在可执行主卡上只展开当前阶段/触发词相关的引用（正常打包不铺开异常卡，失败时可定位专项排障卡），脚本只列路径不执行；`proc_card({op:'references', name})` 反查引用并检查循环、断链、改名与停用。
 - **Scope 写实规则**：仅本项目的卡必须写 `Scope: project:<当前工作区根目录的文件夹名原样>`（不是简称、别名或自拟名）；指定软件的卡写 `Scope: tool` + `工具依赖：<软件名>`（如 飞书 / Feishu），不能把软件写成 `平台: windows`；`平台` 只写操作系统。旧 `.dsh/project-key` 只作为历史兼容别名。
 - 提示词相关改动需要重启 DSH 并新开会话才会进入已有会话。
 
@@ -111,7 +112,7 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 | 工具 | 当前作用 |
 | --- | --- |
 | `proc_find` | 多短 tag 定向检索知识卡，返回卡名、适用范围、流程/验券摘要、健康度等；适用性三态 `applicable`（可执行）/`unknown`（仅摘要待核对）/`incompatible`（只在 `excluded` 列卡名与原因）；引擎版本支持 `>= < ^ ~ x`，工具依赖用 `|` 表示任一；过滤后按关键词意图把对应主类型排在前面，`intent`/`recommendation` 展示原因，可用 `stage` 兜底、意图不明返回 `clarify`；未命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中、采用或待确认 |
-| `proc_card` | 读卡（`name` 或 `id`，返回 `openFeedback`）；`create` / `update` 整篇正文，`save` 整卡字段，`set` 单字段，`patch` 字段级追加/移除/设置并返回 `changes` 摘要；审阅私有草稿（`review-pending` / `inspect` / `publish`，旧名 `pending` 兼容）；导出/差异/回导（export/changes/apply）；`feedbackSeqs` 或 `feedbackSeq` 随保存批量归档 `pit` / `cardfix`，旧 `inbox` 快照仍兼容；保存后提示仍未归档的反馈；`maintenance:true` 读卡不计入采用统计 |
+| `proc_card` | 读卡（`name` 或 `id`，返回 `openFeedback`）；`create` / `update` 整篇正文，`save` 整卡字段，`set` 单字段，`patch` 字段级追加/移除/设置并返回 `changes` 摘要；审阅私有草稿（`review-pending` / `inspect` / `publish`，旧名 `pending` 兼容）；导出/差异/回导（export/changes/apply）；`feedbackSeqs` 或 `feedbackSeq` 随保存批量归档 `pit` / `cardfix`，旧 `inbox` 快照仍兼容；保存后提示仍未归档的反馈；`maintenance:true` 读卡不计入采用统计；`references` 查看前向引用/反向引用并检查循环、断链、改名与停用 |
 | `proc_report` | 上报某张卡的 success / fail / worse / skip，带原因或步数；维护健康度与首发步数基线；交付前可查 pending 漏报；`skip` 支持 `readSeqs` 批量确认维护/查重读卡记录 |
 | `proc_feedback_list` | 统一反馈清单：按项目、状态、类型列出 pit / cardfix / toolbug，返回稳定 `seq / kind / cardId / cardName / text / createdAt` 以及来源会话 `sessionId / turn / step / sessionSeq / callId`；默认列出本项目全部未办结（含处理中），`projectPath:'all'` 可跨项目盘点 |
 | `proc_inbox_add` | 记录一条反馈：默认 `pit` 新坑；`cardfix` 需传 `card`，返回当前卡 `card`（id / rev / body）、`feedbackSeq` 与当轮修复指令；`toolbug` 可选传 `tool` 记录工具名，只留给插件侧；均进入 SQLite 反馈存储并生成只读快照 |

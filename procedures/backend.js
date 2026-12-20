@@ -207,6 +207,18 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
     fields: name => { const row = lookupCard(db, name); return row ? { id: row.id, rev: row.rev, card: readStructure(db, row) } : null },
     sync: { exportCards: (dir) => sync.exportCards(dir, sharedCards(db)), changes: sync.changes, apply: sync.applyChanges },
     lookup:name=>lookupCard(db,name),
+    reference:name=>{
+      const clean=String(name ?? '').trim().normalize('NFC')
+      if (!clean) return null
+      const alias=db.prepare('SELECT id FROM aliases WHERE name=?').get(clean)
+      if (!alias) return null
+      const card=db.prepare('SELECT rev,deleted FROM cards WHERE id=?').get(alias.id)
+      if (!card) return null
+      const row=card.deleted
+        ? db.prepare('SELECT name,body FROM versions WHERE id=? ORDER BY rev DESC LIMIT 1').get(alias.id)
+        : db.prepare('SELECT name,body FROM versions WHERE id=? AND rev=?').get(alias.id,card.rev)
+      return row ? {name:row.name,body:row.body,deleted:Boolean(card.deleted)} : null
+    },
     stamps:()=>db.prepare('SELECT id,rev FROM cards WHERE deleted=0 ORDER BY id').all().map(r=>r.id+':'+r.rev),
     cards:()=>sharedCards(db), health, report, reportSkip,
     script:()=>({file:'',path:'',exists:false,hint:'全局卡不自动关联项目脚本，请先核对来源。'}),
