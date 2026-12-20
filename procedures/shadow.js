@@ -28,7 +28,7 @@ export function observeShadow(ctx,backend,record,{enabled=false,handoff}={}) {
       const profile=searchProfile(ctx,agent,project,job.targetPath)
       if (!job.targetPath) Object.assign(profile,{directory:null,engine:null,version:null,projectKey:null,projectAliases:[],stacks:[]})
       const context=digest([agent.id,project,profile,unit])
-      const result=findCards('.',job.keyword,6,backend,profile)
+      const result=findCards('.',job.keyword,6,backend,profile,{stage:job.stage})
       if (job.stage==='requirements') {
         const entry=findCards('.','project-flow',1,backend,profile).cards.find(c=>c.card==='workflow-project')
         if (entry && !result.cards.some(c=>c.card===entry.card)) result.cards.unshift(entry)

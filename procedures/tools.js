@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { cardType, parseCardMarkdown } from './model.js'
 import { deriveApplicability } from './applicability.js'
 import { eligibility } from './eligibility.js'
+import { inferIntent } from './intent.js'
 import { projectProfile } from './profile.js'
 
 // Shared by search results and inventory. Never copy free-form instructions into labels.
@@ -860,9 +861,10 @@ function chineseFragments(words) {
   return parts
 }
 
-export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
+export function findCards(dir, keyword, limit = 5, backend, profile = {}, options = {}) {
   const words = [...new Set(String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean))]
   if (!words.length) return { total: 0, shown: 0, cards: [], hint: '给一个任务词，例如「拖动」「导出」「截图」' }
+  const intent = inferIntent(keyword, options)
   const decisions = new Map()
   const excluded = new Map()
   function rememberExcluded(row, decision) {
@@ -912,7 +914,8 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
     }
     if (seen.has(card.id ?? card.name)) return
     seen.add(card.id ?? card.name)
-    hits.push({ ...card, raw, decision, tier, matched, pieces, score, weight:backend?.weight?.(file) ?? 0 })
+    const type = cardType(parseCardMarkdown(raw).meta).primaryType ?? null
+    hits.push({ ...card, raw, decision, tier, matched, pieces, score, type, weight:backend?.weight?.(file) ?? 0 })
   }
   for (const file of files) collect(file)
   const usable = () => hits.some(h => h.decision.mode === 'steps')
@@ -943,8 +946,11 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
   }
   const best = hits[0]?.tier
   const ready = usable()
+  const preferred = intent.preferredTypes
+  const intentRank = hit => preferred.length ? (preferred.indexOf(hit.type) < 0 ? preferred.length : preferred.indexOf(hit.type)) : 0
   const ranked = hits.filter(h => h.tier === best || h.decision.mode === 'steps')
   ranked.sort((a,b) => Number(b.decision.mode==='steps') - Number(a.decision.mode==='steps') ||
+    intentRank(a) - intentRank(b) ||
     b.score - a.score || b.weight - a.weight || a.name.length - b.name.length)
   const file = eventsFile(dir)
   const cards = ranked.slice(0, limit).map(hit => {
@@ -956,6 +962,12 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
       applicability.status = 'needs-review'
     }
     const card = { card: hit.name, ...classification, applicability, mode: hit.decision.mode }
+    if (preferred.length) {
+      const rank = preferred.indexOf(hit.type)
+      card.recommendation = rank >= 0
+        ? `按用途优先：${intent.label} · ${hit.type}卡（信号：${intent.signals.join('、')}）`
+        : `按关键词相关性：未命中优先卡型 ${preferred.join(' > ')}`
+    }
     if (hit.decision.missingPrerequisites?.length) card.missingPrerequisites = hit.decision.missingPrerequisites
     if (hit.pieces) card.fragments = hit.pieces
     if (hit.tier !== 'exact') {
@@ -972,18 +984,26 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
   })
   const hasFlow = cards.some(card => Array.isArray(card.flow))
   const blocked = [...excluded.values()].slice(0, limit)
+  const hasPreferred = preferred.length > 0 && cards.some(card => preferred.includes(card.primaryType))
+  const intentHint = intent.key === 'maintenance'
+    ? '维护检索：不按用途加权，不计命中或待确认。'
+    : intent.key === 'unknown'
+      ? `意图不明确：${intent.clarify} 可先问用户，再补充短 tag 重查；本次按关键词相关性。`
+      : `意图：${intent.label}（优先 ${preferred.join(' > ')}；信号：${intent.signals.join('、')}）${preferred.length && cards.length && !hasPreferred ? '；未命中优先卡型，已回退关键词相关性' : ''}。`
+  const baseHint = !ranked.length ? (blocked.length ? '没有适用于当前环境的候选；excluded 列出的卡与该环境不兼容，仅列卡名与原因，不可执行。换用更多、更短的 tag 重查。' : '未命中：换用更多、更短的 tag（动作词/对象词/报错词/命令名/别名，数量不限）或拆开后重查一次，别用整句或占位符；不代表库中没有相关卡。')
+    : (cards[0]?.fragments ? '自动拆词补查，仅为低置信度候选，先核对适用范围。' : ranked[0].tier==='partial' ? '部分匹配，先核对适用范围。' : '')
+      + (!ready ? '没有适用于当前环境的可靠候选，仅列待核对摘要。' : '')
+      + (blocked.length ? 'incompatible 的卡已隐藏，只列卡名与原因，不给步骤。' : '')
+      + (cards.some(c=>c.verdict && c.verdict!=='ok') ? '可疑卡先核对前提，不直接执行。' : '')
+      + (hasFlow ? '命中带 flow / checks 的适用卡必须核对并照做；不采用用 proc_report skip 写原因。' : '按需读取相关卡。')
+      + '实际采用后再调 proc_report。'
   return {
     total: ranked.length,
     shown: cards.length,
     cards,
     ...(blocked.length ? { excluded: blocked } : {}),
-    hint: !ranked.length ? (blocked.length ? '没有适用于当前环境的候选；excluded 列出的卡与该环境不兼容，仅列卡名与原因，不可执行。换用更多、更短的 tag 重查。' : '未命中：换用更多、更短的 tag（动作词/对象词/报错词/命令名/别名，数量不限）或拆开后重查一次，别用整句或占位符；不代表库中没有相关卡。')
-      : (cards[0]?.fragments ? '自动拆词补查，仅为低置信度候选，先核对适用范围。' : ranked[0].tier==='partial' ? '部分匹配，先核对适用范围。' : '')
-        + (!ready ? '没有适用于当前环境的可靠候选，仅列待核对摘要。' : '')
-        + (blocked.length ? 'incompatible 的卡已隐藏，只列卡名与原因，不给步骤。' : '')
-        + (cards.some(c=>c.verdict && c.verdict!=='ok') ? '可疑卡先核对前提，不直接执行。' : '')
-        + (hasFlow ? '命中带 flow / checks 的适用卡必须核对并照做；不采用用 proc_report skip 写原因。' : '按需读取相关卡。')
-        + '实际采用后再调 proc_report。',
+    intent: { key:intent.key, label:intent.label, preferredTypes:preferred, signals:intent.signals, ...(intent.clarify ? { clarify:intent.clarify } : {}) },
+    hint: baseHint + ' ' + intentHint,
   }
 }
 
@@ -995,6 +1015,7 @@ const FIND_SCHEMA = {
     limit: { type: 'number', description: '最多返回几张，默认 5，上限 20' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
     maintenance: { type: 'boolean', description: '纯审计、查重、补分类等维护检索传 true；不记命中、采用统计或待确认，也无需 proc_report。' },
+    stage: { type: 'string', enum: ['requirements','implementation','test','error'], description: '可选当前阶段；keyword 无明显意图时用于选择优先卡型。' },
   },
   required: ['keyword'],
   additionalProperties: false,
@@ -1015,7 +1036,8 @@ export function registerFindTool(ctx, backend) {
   const tool = {
     name: 'proc_find',
     description: '每一轮用户消息开工前先查当前阶段的经验，没有例外。需求核对、代码实现、测试或实机验证前主动查；新阻塞或反复失败时在重试前查现象词；同阶段同题复用。适用性三态看 applicability.verdict：applicable=steps 可执行；unknown=summary 仅摘要待核对；incompatible 不出现在 cards，只在 excluded 列卡名与原因。'
-      + 'keyword 用多个短 tag（动作词/对象词/报错词/命令名/别名，空格分隔，不限制数量；命中类型越多越相关），别写整句或占位符。返回候选摘要，不含全文；零候选时自动尝试中文拆词，fragments 为低置信度片段。纯维护任务传 maintenance:true，不计入采用或待确认。',
+      + 'keyword 用多个短 tag（动作词/对象词/报错词/命令名/别名，空格分隔，不限制数量；命中类型越多越相关），别写整句或占位符。返回候选摘要，不含全文；零候选时自动尝试中文拆词，fragments 为低置信度片段。纯维护任务传 maintenance:true，不计入采用或待确认。'
+      + '按关键词意图（故障排查/验证验收/规则约束/说明问答/操作流程）在适用性过滤后把对应主类型排在前面；意图不明显时可传 stage（requirements/implementation/test/error），仍不明则返回 clarify 追问提示。intent 与 recommendation 说明排序原因；结果只是参考资料，不授予发布、推送或修改权限。',
     parameters: FIND_SCHEMA,
     output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
@@ -1025,8 +1047,10 @@ export function registerFindTool(ctx, backend) {
       const dir = path.join(project, '.dsh', 'dsh-heipm', 'procedures')
       const limit = Math.max(1, Math.min(Number(args.limit) || 5, 20))
       const profile = searchProfile(ctx,exec?.agent,project,args.targetPath,exec?.toolStep)
-      const load = () => findCards(dir, keyword, limit, backend,profile)
-      return backend?.retrieve ? backend.retrieve(project,exec,keyword,limit,load,profile) : load()
+      const options = { stage: typeof args.stage === 'string' ? args.stage : undefined, maintenance: args.maintenance === true }
+      const load = () => findCards(dir, keyword, limit, backend,profile,options)
+      const cacheProfile = {...profile, intentStage: options.stage ?? null, maintenance: options.maintenance}
+      return backend?.retrieve ? backend.retrieve(project,exec,keyword,limit,load,cacheProfile) : load()
     },
   }
   let off = null

@@ -84,7 +84,7 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 
 | 工具 / 入口 | 作用 |
 | --- | --- |
-| `proc_find` | 用多个短 tag 定向查卡，返回名称、适用范围、流程步骤、验收检查与健康度；适用性三态 `applicable`/`unknown`/`incompatible`（不兼容只在 `excluded` 列卡名与原因），零命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中或待确认 |
+| `proc_find` | 用多个短 tag 定向查卡，返回名称、适用范围、流程步骤、验收检查与健康度；适用性三态 `applicable`/`unknown`/`incompatible`（不兼容只在 `excluded` 列卡名与原因）；过滤后按意图把对应主类型排在前面，`intent`/`recommendation` 说明原因并支持 `stage` 兜底，意图不明返回 `clarify`，零命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中或待确认 |
 | `proc_card` | 读卡（支持 `name` / `id`，返回该卡 `openFeedback`）；`create` / `update` / `save` / `set` / `patch` 改卡，`patch` 返回字段级 `changes` 摘要；`feedbackSeqs` 可随一次保存批量归档 pit / cardfix（兼容 `feedbackSeq` 与 `inbox` 快照）；`maintenance:true` 的维护读卡不计入采用统计；读取与审阅私有草稿（`review-pending`）、发布或拒绝，导出 / 查看差异 / 回导 |
 | `proc_report` | 上报某张卡的 `success` / `fail` / `worse` / `skip` 及原因、步数，维护健康度与首发步数基线；交付前可查 `pending` 漏报；`skip` 支持 `readSeqs` 批量确认维护读卡记录 |
 | `proc_feedback_list` | 统一列出本项目 pit / cardfix / toolbug 反馈，默认只看未办结；返回稳定 `seq`、`kind`、`cardId`、`cardName`、`text`、`createdAt`，用于 `feedbackSeqs` 归档 |
