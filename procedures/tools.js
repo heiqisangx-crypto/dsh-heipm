@@ -19,7 +19,7 @@ export function applicabilitySummary(body, meta = parseCardMarkdown(body).meta) 
   const reasons = [...new Set(a.reasons)]
   const result = { scope:a.scope, status:a.status }
   const include = (key, values) => {
-    const safe = values.filter(v => /^[\p{L}\p{N}_][\p{L}\p{N}_.+ -]{0,47}(?:[:@][\p{L}\p{N}_.+ -]{1,48})?$/u.test(v)).slice(0, 5)
+    const safe = values.filter(v => /^[\p{L}\p{N}_][\p{L}\p{N}_.+<>!=^~*|@ -]{0,63}$/u.test(v)).slice(0, 5)
     if (safe.length !== values.length) reasons.push('部分条件未展示')
     if (safe.length) result[key] = safe
   }
@@ -31,9 +31,11 @@ export function applicabilitySummary(body, meta = parseCardMarkdown(body).meta) 
   include('platforms', a.platforms)
   include('requiredTools', a.requiredTools)
   include('excludes', a.excludes)
-  if (reasons.length) {
+  const finalReasons = [...new Set(reasons)]
+  result.verdict = finalReasons.includes('适用条件与排除项冲突') ? 'incompatible' : finalReasons.length ? 'unknown' : 'applicable'
+  if (finalReasons.length) {
     result.status = 'needs-review'
-    result.reasons = [...new Set(reasons)]
+    result.reasons = finalReasons
   }
   return result
 }
@@ -862,10 +864,17 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
   const words = [...new Set(String(keyword || '').toLowerCase().split(/[\s,，、]+/).filter(Boolean))]
   if (!words.length) return { total: 0, shown: 0, cards: [], hint: '给一个任务词，例如「拖动」「导出」「截图」' }
   const decisions = new Map()
+  const excluded = new Map()
+  function rememberExcluded(row, decision) {
+    if (decision.mode !== 'exclude' || excluded.has(row.id) || excluded.size >= 20) return
+    excluded.set(row.id, { card: row.name, verdict: 'incompatible', reasons: decision.reasons })
+  }
   function search(term) {
     return backend.search(term, Infinity).filter(row => {
       if (!decisions.has(row.id)) decisions.set(row.id, eligibility(row.body,profile,keyword))
-      return decisions.get(row.id).mode !== 'exclude'
+      const decision = decisions.get(row.id)
+      if (decision.mode === 'exclude') { rememberExcluded(row, decision); return false }
+      return true
     })
   }
   let files = []
@@ -897,7 +906,11 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
     const score = matched.length * (words.length + 1) + primary.length + (pieces?.length ?? 0)
     const raw = backend ? file.body : text
     const decision = decisions.get(card.id) ?? eligibility(raw,profile,keyword)
-    if (decision.mode === 'exclude' || seen.has(card.id ?? card.name)) return
+    if (decision.mode === 'exclude') {
+      if (backend) rememberExcluded({ id: file.id ?? file.name, name: file.name }, decision)
+      return
+    }
+    if (seen.has(card.id ?? card.name)) return
     seen.add(card.id ?? card.name)
     hits.push({ ...card, raw, decision, tier, matched, pieces, score, weight:backend?.weight?.(file) ?? 0 })
   }
@@ -937,6 +950,7 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
   const cards = ranked.slice(0, limit).map(hit => {
     const { applicability, ...classification } = cardSummary(hit.raw)
     const reasons = [...new Set([...(applicability.reasons ?? []), ...(hit.decision.reasons ?? [])])]
+    applicability.verdict = hit.decision.verdict
     if (reasons.length) {
       applicability.reasons = reasons
       applicability.status = 'needs-review'
@@ -957,13 +971,16 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
     return card
   })
   const hasFlow = cards.some(card => Array.isArray(card.flow))
+  const blocked = [...excluded.values()].slice(0, limit)
   return {
     total: ranked.length,
     shown: cards.length,
     cards,
-    hint: !ranked.length ? '未命中：换用更多、更短的 tag（动作词/对象词/报错词/命令名/别名，数量不限）或拆开后重查一次，别用整句或占位符；不代表库中没有相关卡。'
+    ...(blocked.length ? { excluded: blocked } : {}),
+    hint: !ranked.length ? (blocked.length ? '没有适用于当前环境的候选；excluded 列出的卡与该环境不兼容，仅列卡名与原因，不可执行。换用更多、更短的 tag 重查。' : '未命中：换用更多、更短的 tag（动作词/对象词/报错词/命令名/别名，数量不限）或拆开后重查一次，别用整句或占位符；不代表库中没有相关卡。')
       : (cards[0]?.fragments ? '自动拆词补查，仅为低置信度候选，先核对适用范围。' : ranked[0].tier==='partial' ? '部分匹配，先核对适用范围。' : '')
         + (!ready ? '没有适用于当前环境的可靠候选，仅列待核对摘要。' : '')
+        + (blocked.length ? 'incompatible 的卡已隐藏，只列卡名与原因，不给步骤。' : '')
         + (cards.some(c=>c.verdict && c.verdict!=='ok') ? '可疑卡先核对前提，不直接执行。' : '')
         + (hasFlow ? '命中带 flow / checks 的适用卡必须核对并照做；不采用用 proc_report skip 写原因。' : '按需读取相关卡。')
         + '实际采用后再调 proc_report。',
@@ -997,7 +1014,7 @@ export function registerFindTool(ctx, backend) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') return null
   const tool = {
     name: 'proc_find',
-    description: '每一轮用户消息开工前先查当前阶段的经验，没有例外。需求核对、代码实现、测试或实机验证前主动查；新阻塞或反复失败时在重试前查现象词；同阶段同题复用。'
+    description: '每一轮用户消息开工前先查当前阶段的经验，没有例外。需求核对、代码实现、测试或实机验证前主动查；新阻塞或反复失败时在重试前查现象词；同阶段同题复用。适用性三态看 applicability.verdict：applicable=steps 可执行；unknown=summary 仅摘要待核对；incompatible 不出现在 cards，只在 excluded 列卡名与原因。'
       + 'keyword 用多个短 tag（动作词/对象词/报错词/命令名/别名，空格分隔，不限制数量；命中类型越多越相关），别写整句或占位符。返回候选摘要，不含全文；零候选时自动尝试中文拆词，fragments 为低置信度片段。纯维护任务传 maintenance:true，不计入采用或待确认。',
     parameters: FIND_SCHEMA,
     output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },

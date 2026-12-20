@@ -59,6 +59,10 @@ try {
   assert.equal(stack.status, 'declared')
   assert.equal(conditions('Scope: tool\n> **工具依赖**：gdmcp', 'tool').scope, 'tool')
 
+  const ranges = conditions('Scope: stack\n> **引擎**：cocos@>=3.8 <4, godot@^4.2', 'ranges')
+  assert.equal(ranges.status, 'declared')
+  assert.deepEqual(ranges.engines, [{name:'cocos',version:'>=3.8 <4'}, {name:'godot',version:'^4.2'}])
+  assert.deepEqual(applicabilitySummary('# Ranges\nScope: stack\n> **引擎**：cocos@>=3.8 <4\n').engines, ['cocos@>=3.8 <4'])
   const feishu = conditions('Scope: tool\n> **工具依赖**：飞书', 'feishu-software')
   assert.equal(feishu.status, 'declared')
   assert.deepEqual(feishu.requiredTools, ['飞书'])

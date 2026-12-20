@@ -427,6 +427,7 @@ window.__ModuleLoader__.load({
       'type.execute':'Execution', 'type.ensure':'Assurance', 'type.guide':'Guidance', 'type.preview':'Preview',
       'scope.general':'General', 'scope.project':'Project', 'scope.stack':'Stack', 'scope.tool':'Tool',
       'scope.unknown':'Unconfirmed', 'scope.review':'Review needed', 'scope.declared':'Declared',
+      'scope.verdict.applicable':'Applicable', 'scope.verdict.unknown':'Unknown', 'scope.verdict.incompatible':'Incompatible',
       'scope.engines':'Engine', 'scope.platforms':'Platform', 'scope.requiredTools':'Requires', 'scope.excludes':'Excludes',
       'global.search': 'Search titles and content',
       'global.new': 'New card', 'global.edit': 'Edit', 'global.delete': 'Delete',
@@ -475,6 +476,7 @@ window.__ModuleLoader__.load({
       'type.execute':'执行', 'type.ensure':'保障', 'type.guide':'指导', 'type.preview':'预览',
       'scope.general':'通用', 'scope.project':'项目', 'scope.stack':'技术栈', 'scope.tool':'工具',
       'scope.unknown':'未确认', 'scope.review':'待复核', 'scope.declared':'已声明',
+      'scope.verdict.applicable':'适用', 'scope.verdict.unknown':'未知', 'scope.verdict.incompatible':'不兼容',
       'scope.engines':'引擎', 'scope.platforms':'平台', 'scope.requiredTools':'依赖', 'scope.excludes':'排除',
       'global.search': '搜索卡名和正文',
       'global.new': '新建卡片', 'global.edit': '编辑', 'global.delete': '删除',
@@ -616,15 +618,18 @@ window.__ModuleLoader__.load({
         return h('span', {className:'pm-proc-tag pm-proc-type', title:caption}, caption)
       }
 
+      function scopeVerdict(a) {
+        return a.verdict || (a.status === 'declared' ? 'applicable' : 'unknown')
+      }
       function scopeTag(a) {
-        const label = t(a.status !== 'declared' && a.scope !== 'unknown' ? 'scope.review' : 'scope.' + a.scope)
+        const label = t('scope.verdict.' + scopeVerdict(a))
         const value = a.projectKey || a.engines?.[0] || a.requiredTools?.[0] || a.platforms?.[0]
         return value ? `${label} · ${value}` : label
       }
       function scopeDetails(a) {
         const fields = ['engines','platforms','requiredTools','excludes'].filter(k => a[k]?.length)
         return h('div',{className:'pm-proc-conditions'},
-          h('strong',null, t(a.status === 'declared' ? 'scope.declared' : 'scope.review'), ' · ',
+          h('strong',null, t('scope.verdict.' + scopeVerdict(a)), ' · ',
             t('scope.' + a.scope), a.projectKey ? ` · ${a.projectKey}` : ''),
           fields.length ? h('div',null,fields.map(k => `${t('scope.' + k)}: ${a[k].join(', ')}`).join(' · ')) : null,
           a.reasons?.length ? h('div',null,a.reasons.map(r => Object.hasOwn(reasons,r) ? t('reason.'+r) : r).join(' · ')) : null)

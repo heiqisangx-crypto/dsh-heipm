@@ -24,7 +24,11 @@ try {
   assert.equal(web.mode,'summary')
   assert.ok(!('flow' in web))
   version('4.3')
-  assert.equal((await find('.',['probe'])).mode,'summary')
+  const stale = await tool.execute({projectPath:root,keyword:'editor',targetPath:'.'},
+    {agent:{id:'session'},toolStep:{declarations:[{name:'probe'}]}})
+  assert.equal(stale.cards.length,0)
+  assert.ok(stale.excluded.some(e => e.card==='editor' && e.reasons.includes('版本不匹配')),
+    'a known version outside the declared range is incompatible and only listed by name')
   console.log('profile cache + declared tools: OK')
 } finally {
   db.close()

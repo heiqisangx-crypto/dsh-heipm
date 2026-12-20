@@ -110,7 +110,7 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 
 | 工具 | 当前作用 |
 | --- | --- |
-| `proc_find` | 多短 tag 定向检索知识卡，返回卡名、适用范围、流程/验券摘要、健康度等；未命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中、采用或待确认 |
+| `proc_find` | 多短 tag 定向检索知识卡，返回卡名、适用范围、流程/验券摘要、健康度等；适用性三态 `applicable`（可执行）/`unknown`（仅摘要待核对）/`incompatible`（只在 `excluded` 列卡名与原因）；引擎版本支持 `>= < ^ ~ x`，工具依赖用 `|` 表示任一；未命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中、采用或待确认 |
 | `proc_card` | 读卡（`name` 或 `id`，返回 `openFeedback`）；`create` / `update` 整篇正文，`save` 整卡字段，`set` 单字段，`patch` 字段级追加/移除/设置并返回 `changes` 摘要；审阅私有草稿（`review-pending` / `inspect` / `publish`，旧名 `pending` 兼容）；导出/差异/回导（export/changes/apply）；`feedbackSeqs` 或 `feedbackSeq` 随保存批量归档 `pit` / `cardfix`，旧 `inbox` 快照仍兼容；保存后提示仍未归档的反馈；`maintenance:true` 读卡不计入采用统计 |
 | `proc_report` | 上报某张卡的 success / fail / worse / skip，带原因或步数；维护健康度与首发步数基线；交付前可查 pending 漏报；`skip` 支持 `readSeqs` 批量确认维护/查重读卡记录 |
 | `proc_feedback_list` | 统一反馈清单：按项目、状态、类型列出 pit / cardfix / toolbug，返回稳定 `seq / kind / cardId / cardName / text / createdAt` 以及来源会话 `sessionId / turn / step / sessionSeq / callId`；默认列出本项目全部未办结（含处理中），`projectPath:'all'` 可跨项目盘点 |
