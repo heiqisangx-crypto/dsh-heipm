@@ -10,8 +10,9 @@ import {
   addRequirement, addItem, removeNode, renameNode, getRevision,
 } from './quest-store.js'
 import { registerQuestTools } from './quest-tools.js'
-import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerReportTool, reportDir } from './procedures/tools.js'
+import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerFeedbackListTool, registerReportTool, registerTidyPromptTool, reportDir } from './procedures/tools.js'
 import { registerEditor } from './procedures/editor.js'
+import { createTidyInvites, observeTidy } from './procedures/tidy-invite.js'
 
 const ROUTE = '/dsh-heipm/api'
 /* 主题存在用户目录而不是某个项目里：插件只有一个外观，跟着人走。 */
@@ -37,6 +38,8 @@ const PROCEDURE_DIR = '.dsh/dsh-heipm/procedures'
 const QUEST_DB = QUEST_DB_RELATIVE
 /* 旧 Markdown 只在迁移时读一次，之后不再写。 */
 const QUEST_LEGACY_RELATIVE = '.dsh/dsh-heipm/任务清单.md'
+/* 每个主插件实例各自保存本轮完成邀请；不写库，不改卡。 */
+const tidyByCtx = new WeakMap()
 
 /** 启动追踪：挂载链路断在哪一步，重启后看 ~/.dsh/dsh-heipm/boot.log。 */
 export function trace(line) {
@@ -51,6 +54,14 @@ export const inject = ['webServer']
 
 export function apply(ctx) {
   trace('host apply')
+  try {
+    const tidy = createTidyInvites()
+    tidyByCtx.set(ctx, tidy)
+    observeTidy(ctx, tidy)
+    trace('tidy invite observer registered')
+  } catch (error) {
+    trace('tidy invite observer failed: ' + (error && error.message))
+  }
   // 先挂 agent 工具：后面注册路由即便抛错，也不该连累工具挂载。
   try {
     mountProcedureTools(ctx)
@@ -116,8 +127,8 @@ function mountProcedureTools(ctx) {
       if (wanted && !dispose) {
         const offs = []
         try {
-          const registrations = [registerReportTool, registerFindTool, registerInboxAddTool, registerInboxListTool]
-          if (backend) registrations.push(registerEditor)
+          const registrations = [registerReportTool, registerFindTool, registerInboxAddTool, registerInboxListTool, registerTidyPromptTool]
+          if (backend) registrations.push(registerEditor, registerFeedbackListTool)
           for (const register of registrations) {
             const off = register(toolsCtx,backend,reportDir)
             if (typeof off !== 'function') throw new Error(`Registration failed: ${register.name}`)
@@ -189,6 +200,7 @@ function mountQuestTools(ctx) {
  * they take a ctx-like object so a test can supply a stub filesystem.
  */
 export const __test = {
+  tidyFor: ctx => tidyByCtx.get(ctx),
   openWorkspaceFolder,
   folderCommand,
   workspaceEntry,
@@ -237,6 +249,17 @@ async function handle(ctx, req, res, peer) {
   }
 
   try {
+    if (payload.action === 'tidy.pending') {
+      const tidy = tidyByCtx.get(ctx)
+      send(res, 200, { ok: true, invites: tidy ? tidy.pending() : [] })
+      return
+    }
+    if (payload.action === 'tidy.respond') {
+      const tidy = tidyByCtx.get(ctx)
+      const result = tidy ? tidy.respond(payload.id, payload.decision) : { resolved: false, reason: 'unavailable' }
+      send(res, 200, { ok: true, ...result })
+      return
+    }
     if (payload.action === 'list') {
       const collected = await collect(ctx, payload.sessionId)
       send(res, 200, { ok: true, ...collected })

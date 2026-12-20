@@ -7,6 +7,7 @@ import { createBackend } from '../procedures/backend.js'
 import { searchCards } from '../procedures/search.js'
 import { parseCardMarkdown, renderCardMarkdown } from '../procedures/model.js'
 import { readStructure } from '../procedures/structure.js'
+import { applicabilitySummary } from '../procedures/tools.js'
 
 const root = fileURLToPath(new URL('../.dsh/PROJECT/', import.meta.url))
 mkdirSync(root, { recursive: true })
@@ -57,6 +58,17 @@ try {
   assert.deepEqual(stack.platforms, ['windows'])
   assert.equal(stack.status, 'declared')
   assert.equal(conditions('Scope: tool\n> **工具依赖**：gdmcp', 'tool').scope, 'tool')
+
+  const feishu = conditions('Scope: tool\n> **工具依赖**：飞书', 'feishu-software')
+  assert.equal(feishu.status, 'declared')
+  assert.deepEqual(feishu.requiredTools, ['飞书'])
+  assert.equal(conditions('Scope: tool\n> **工具依赖**：Feishu', 'feishu-en').status, 'declared')
+  assert.deepEqual(applicabilitySummary('# Feishu\nScope: tool\n> **工具依赖**：飞书\n').requiredTools, ['飞书'], 'summary must display Unicode software names')
+  assert.equal(applicabilitySummary('# Feishu\nScope: tool\n> **工具依赖**：飞书\n').status, 'declared')
+  const projectCn = conditions('Scope: project:我的工作区\n> **工具依赖**：飞书', 'project-cn')
+  assert.equal(projectCn.projectKey, '我的工作区')
+  assert.equal(projectCn.status, 'declared')
+  assert.equal(conditions('Scope: project:My Workspace', 'project-space').projectKey, 'My Workspace')
   for (const [i, text] of ['Scope: tool', 'Scope: general\n> **适用范围**：仅本项目',
     'Scope: stack\n> **引擎**：Unity\n> **排除项**：Unity',
     'Scope: tool\n> **工具依赖**：demo\n> **工具依赖**：other',

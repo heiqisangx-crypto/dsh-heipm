@@ -1,4 +1,4 @@
-import { parseCardMarkdown, restoreScope, searchableText } from './model.js'
+import { cardType, parseCardMarkdown, restoreScope, searchableText } from './model.js'
 import { deriveApplicability } from './applicability.js'
 
 const SCHEMA = `
@@ -120,6 +120,7 @@ export function readStructure(db, { id, rev }) {
     title: meta['标题'] ?? '',
     summary: meta['适用范围'] ?? '',
     meta,
+    ...cardType(meta),
     applicability: deriveApplicability(meta, body),
     triggers: tags.filter(tag => tag.kind === 'trigger').map(tag => tag.name),
     anchors: tags.filter(tag => tag.kind === 'anchor').map(tag => tag.name),

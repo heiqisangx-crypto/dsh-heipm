@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { parseCardMarkdown } from './model.js'
 import { ensureStructure, structureEveryVersion, writeStructure, writeTags } from './structure.js'
 
 export const defaultFile = () => join(homedir(), '.dsh', 'dsh-heipm', 'procedures.db')
@@ -82,7 +83,7 @@ export function insertVersion(db, { id, rev, name, body, reviewed = false, sourc
     if (owner && owner.id !== id) throw new Error('Card name already reserved')
     if (!owner) db.prepare('INSERT INTO aliases VALUES(?,?)').run(name,id)
     db.prepare('INSERT INTO versions(id,rev,name,body,shared) VALUES(?,?,?,?,?)').run(id,++rev,name,body,Number(reviewed === true))
-    const parsed = writeStructure(db, { id, rev, body })
+    const parsed = writeStructure(db, { id, rev, body }, parseCardMarkdown(body, { validate: reviewed }))
     writeTags(db, id, parsed)
     if (source) db.prepare('INSERT OR IGNORE INTO origins VALUES(?,?)').run(id,source)
     return { id, rev }

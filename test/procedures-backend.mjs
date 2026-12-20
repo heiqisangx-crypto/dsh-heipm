@@ -22,7 +22,7 @@ try {
   const call = (name,args)=>tools.get(name).execute(args,{agent:{id:'sample'}})
   const find = args=>call('proc_find',{keyword:'sample', ...args})
   const report = args=>call('proc_report',{card:'a',...args})
-  const body = '# Sample\nScope: general\n> **首发步数**：10\n> **脚本**：scripts/task.js\n## 流程\n- start\n## 验券\n- check'
+  const body = '# Sample\n> **主类型**：流程\nScope: general\n> **首发步数**：10\n> **脚本**：scripts/task.js\n## 流程\n- start\n## 验券\n- check'
   saveCard(db,{name:'a',body,reviewed:true})
   saveCard(db,{name:'bb',body:'# sample',reviewed:true})
   saveCard(db,{name:'hidden',body})
@@ -30,6 +30,8 @@ try {
   assert.equal(result.total,2)
   assert.equal(result.shown,1)
   assert.equal(result.cards[0].card,'a')
+  assert.equal(result.cards[0].primaryType, '流程')
+  assert.equal(result.cards[0].typeGroup, '执行')
   assert.equal(result.cards[0].script.exists,false)
   assert.deepEqual(result.cards[0].flow,['start'])
   assert.deepEqual(result.cards[0].checks,['check'])

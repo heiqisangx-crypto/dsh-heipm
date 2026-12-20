@@ -58,6 +58,7 @@ const QUEST_PAUSED_BASE = {
 let pausedDoc = null
 let lastStateRequest = null
 const FEEDBACK_STATE = { items: [] }
+let TIDY_STATE = { invites: [], calls: [] }
 const QUEST_FIXTURES = {
   quest: payload => {
     const path = String(payload.projectPath || '')
@@ -113,6 +114,15 @@ const QUEST_FIXTURES = {
     pausedDoc.counts = counts
     pausedDoc.version = 'v' + (Number(pausedDoc.version.slice(1)) + 1)
     return { projectPath: payload.projectPath, relativePath: '.dsh/dsh-heipm/quest.db', displayPath: payload.projectPath + '/.dsh/dsh-heipm/quest.db', exists: true, tooLarge: false, version: pausedDoc.version, items: pausedDoc.items, counts: pausedDoc.counts }
+  },
+  'tidy.pending': () => ({ invites: TIDY_STATE.invites }),
+  'tidy.respond': payload => {
+    TIDY_STATE.calls.push(payload)
+    const invite = TIDY_STATE.invites.find(item => item.id === payload.id)
+    if (!invite) return { resolved: false, reason: 'expired' }
+    if (invite.clickable === false) return { resolved: false, reason: 'locked' }
+    TIDY_STATE.invites = TIDY_STATE.invites.filter(item => item.id !== payload.id)
+    return { resolved: true, ...(payload.decision === 'accept' ? { accepted: true } : { declined: true }) }
   },
   'procedure.feedback': payload => {
     if (payload.op === 'list') return { result: { items: FEEDBACK_STATE.items, total: FEEDBACK_STATE.items.length } }
@@ -326,13 +336,19 @@ async function loadPanel(data, section, storage) {
   vm.runInContext(SOURCE_WITH_FIXTURES, sandbox, { filename: 'client-fixture.js' })
 
   let panel = null
+  let rowView = null
+  let rowDefinition = null
   const locale = { register: () => () => {}, bind: () => key => key, subscribe: () => () => {} }
   const ctx = {
     locale,
     get: () => undefined,
+    uiConversation: { events: { register(definition) { rowDefinition = definition; return () => {} } } },
     slots: {
       inject: (_name, callback) => callback(),
-      register: (spec, component) => { if (spec && spec.name === 'main') panel = component },
+      register: (spec, component) => {
+        if (spec && spec.name === 'main') panel = component
+        if (spec && spec.name === 'conversation.chat.node' && spec.key === 'heipm-tidy-invite') rowView = component
+      },
     },
     effect: fn => fn(),
   }
@@ -369,6 +385,8 @@ async function loadPanel(data, section, storage) {
   if (!panel) throw new Error('main panel was not registered')
   panel.sandbox = sandbox
   panel.styles = head
+  panel.rowView = rowView
+  panel.rowDefinition = rowDefinition
   panel.__DBG__ = { sandbox, get questModule() { return modules.get('client.quest.js') } }
   return panel
 }
@@ -415,7 +433,7 @@ const projectWithProcedures = {
       items: [{
         id: 'c1',
         name: '工具-演示.md',
-        slug: '工具-演示',
+        slug: '工具-演示', primaryType: '验证',
         role: 'card',
         kind: 'card',
         path: 'D:/demo/procedures/工具-演示.md',
@@ -541,7 +559,7 @@ const cases = [
     '_inbox.md'],
   ['project+procedures+groups', { projects: [projectWithProcedures], globals: [] }, 'procedures', 'procedures.group.other'],
   ['project+procedures+collapsed', { projects: [projectWithProcedures], globals: [] }, 'procedures', '2.0 KB', '42 B',
-    { 'dsh-heipm:proceduresCollapsed:v1': JSON.stringify(['工具']) }],
+    { 'dsh-heipm:proceduresCollapsed:v1': JSON.stringify(['保障']) }],
   ['project+procedures+open-action', { projects: [projectWithProcedures], globals: [] }, 'procedures', 'global.open', '粗体'],
   ['project+procedures+no-inline-preview', { projects: [projectWithProcedures], globals: [] }, 'procedures', '工具-演示', '项目二'],
   ['project+resizer-sections', { projects: [project], globals: [] }, 'procedures', 'col.sections · 208px'],
@@ -794,8 +812,9 @@ try {
   FEEDBACK_STATE.items = [
     { id: 'note:1', seq: 1, project: 'D:/projA', kind: 'pit', note: '先跑生成脚本再构建', text: '- [2026-12-10] 先跑生成脚本再构建', status: 'open', tool: '', cardId: '', cardName: '', linkedRev: null, createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', resolvedAt: null, resolvedBy: '', resolution: '', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-12-10T00:00:00.000Z' }] },
     { id: 'note:2', seq: 2, project: 'D:/projB', kind: 'cardfix', note: '修复卡片步骤', text: '- [2026-12-12] 修复卡片步骤', status: 'open', tool: '', cardId: 'c1', cardName: '工具-演示', linkedRev: null, createdAt: '2026-12-12T00:00:00.000Z', updatedAt: '2026-12-12T00:00:00.000Z', resolvedAt: null, resolvedBy: '', resolution: '', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-12-12T00:00:00.000Z' }] },
-    { id: 'note:3', seq: 3, project: 'D:/projA', kind: 'toolbug', note: 'proc_report 返回空结果', text: '- [2026-12-14] proc_report 返回空结果', status: 'in_progress', tool: 'proc_report', cardId: '', cardName: '', linkedRev: null, createdAt: '2026-12-14T00:00:00.000Z', updatedAt: '2026-12-15T00:00:00.000Z', resolvedAt: null, resolvedBy: '', resolution: '', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-12-14T00:00:00.000Z' }, { action: 'start', from: 'open', to: 'in_progress', detail: '', actor: 'user', createdAt: '2026-12-15T00:00:00.000Z' }] },
-    { id: 'note:4', seq: 4, project: 'D:/projC', kind: 'toolbug', note: '旧工具 bug 已修复', text: '- [2026-11-01] 旧工具 bug 已修复', status: 'resolved', tool: 'proc_find', cardId: '', cardName: '', linkedRev: null, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-03T00:00:00.000Z', resolvedAt: '2026-11-03T00:00:00.000Z', resolvedBy: 'user', resolution: 'fixed v1.2', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-11-01T00:00:00.000Z' }, { action: 'resolve', from: 'in_progress', to: 'resolved', detail: 'fixed v1.2', actor: 'user', createdAt: '2026-11-03T00:00:00.000Z' }] },
+    { id: 'note:3', seq: 3, project: 'D:/projA', kind: 'toolbug', note: 'proc_report 返回空结果', text: '- [2026-12-14] proc_report 返回空结果', status: 'in_progress', tool: 'proc_report', plugin: 'dsh-heipm', cardId: '', cardName: '', linkedRev: null, createdAt: '2026-12-14T00:00:00.000Z', updatedAt: '2026-12-15T00:00:00.000Z', resolvedAt: null, resolvedBy: '', resolution: '', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-12-14T00:00:00.000Z' }, { action: 'start', from: 'open', to: 'in_progress', detail: '', actor: 'user', createdAt: '2026-12-15T00:00:00.000Z' }] },
+    { id: 'note:4', seq: 4, project: 'D:/projC', kind: 'toolbug', note: '旧工具 bug 已修复', text: '- [2026-11-01] 旧工具 bug 已修复', status: 'resolved', tool: 'proc_find', plugin: 'dsh-heipm', cardId: '', cardName: '', linkedRev: null, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-03T00:00:00.000Z', resolvedAt: '2026-11-03T00:00:00.000Z', resolvedBy: 'user', resolution: 'fixed v1.2', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-11-01T00:00:00.000Z' }, { action: 'resolve', from: 'in_progress', to: 'resolved', detail: 'fixed v1.2', actor: 'user', createdAt: '2026-11-03T00:00:00.000Z' }] },
+    { id: 'note:5', seq: 5, project: 'D:/projB', kind: 'toolbug', note: '其他插件截图超时', text: '- [2026-12-16] 其他插件截图超时', status: 'open', tool: 'cua.getScreenshot', plugin: 'other', cardId: '', cardName: '', linkedRev: null, createdAt: '2026-12-16T00:00:00.000Z', updatedAt: '2026-12-16T00:00:00.000Z', resolvedAt: null, resolvedBy: '', resolution: '', history: [{ action: 'create', from: '', to: 'open', detail: '', actor: 'agent', createdAt: '2026-12-16T00:00:00.000Z' }] },
   ]
   const flat = node => {
     if (node === null || node === undefined || node === false || node === true) return ''
@@ -813,19 +832,54 @@ try {
   panel.__DBG__.sandbox.__PM_QUEST__['procedure.fields'] = () => ({ result: { rev: 1, card: { title: '演示标题', summary: '', meta: {}, triggers: [], anchors: [], steps: [], checks: [], antipatterns: [], notes: [] } } })
   let text = (await renderStable(panel({}))).join(' ')
   for (const token of ['views.cards', 'views.feedback', 'feedback.queue.active', 'feedback.filter.allProjects', 'feedback.sort.updated']) if (!text.includes(token)) throw new Error('feedback chrome missing ' + token)
-  if (rows().length !== 3) throw new Error('active queue should show 3 open items, got ' + rows().length)
+  if (rows().length !== 4) throw new Error('active queue should show 4 open items, got ' + rows().length)
   if (summaries().some(value => value.includes('旧工具 bug'))) throw new Error('archived item leaked into open queue')
-  if (panel.__DBG__.sandbox.__PM_QUEST__['procedure.feedback']({ op: 'list' }).result.total !== 4) throw new Error('default fixture not wired')
+  if (panel.__DBG__.sandbox.__PM_QUEST__['procedure.feedback']({ op: 'list' }).result.total !== 5) throw new Error('default fixture not wired')
 
   findNode('button', props => props.role === 'tab' && flat(props.children).includes('views.feedback')).props.onClick()
   await renderStable(panel({}))
   const host = findNode('div', props => props.className === 'pm-fb-host')
   if (!host || host.props.hidden !== false) throw new Error('feedback tab did not become active')
+  text = (await renderStable(panel({}))).join(' ')
+  if (!text.includes('feedback.agent.chooseText') || findButton('feedback.agent.copy')) throw new Error('active queue should only point to type tabs, not show a copyable prompt')
+  if (text.includes('feedback.agent.pit') || text.includes('feedback.agent.toolbugHeipm') || text.includes('feedback.agent.toolbugOther')) throw new Error('active queue must not show a type-specific prompt')
 
-  findNode('button', props => props.className === 'pm-fb-queue' && flat(props.children).includes('feedback.queue.archived')).props.onClick()
+  const queueButton = key => findNode('button', props => props.className === 'pm-fb-queue' && flat(props.children).includes(key))
+  const promptNode = () => renderedNodes.find(item => item && item.type === 'div' && item.props && item.props.className === 'pm-fb-agent')
+  const promptText = () => { const box = promptNode(); return box ? flat(box.props.children) : '' }
+  const clickQueue = async key => { queueButton(key).props.onClick(); await renderStable(panel({})); text = renderedNodes.join(' ') }
+
+  await clickQueue('feedback.queue.pit')
+  if (!promptText().includes('feedback.agent.pit') || !findButton('feedback.agent.copy')) throw new Error('pit queue should show its own copyable prompt')
+  if (rows().length !== 1 || promptText().includes('feedback.agent.toolbug')) throw new Error('pit prompt should replace the generic prompt')
+  findNode('input', props => props['aria-label'] === 'feedback.search.placeholder').props.onChange({ target: { value: '生成脚本' } })
+  text = (await renderStable(panel({}))).join(' ')
+  if (!promptText().includes('feedback.agent.scopeFilters') || !promptText().includes('search="生成脚本"') || !promptText().includes('feedback.agent.scopeSeqs')) throw new Error('pit prompt should follow search filter and seq list: ' + promptText())
+  findButton('feedback.clear').props.onClick()
+  await renderStable(panel({}))
+
+  await clickQueue('feedback.queue.cardfix')
+  if (!promptText().includes('feedback.agent.cardfix') || rows().length !== 1) throw new Error('cardfix queue should show its own prompt')
+  await clickQueue('feedback.queue.toolbugHeipm')
+  if (!promptText().includes('feedback.agent.toolbugHeipm') || rows().length !== 1 || !summaries()[0].includes('proc_report')) throw new Error('dsh-heipm queue should only show dsh-heipm toolbugs with its prompt')
+  findNode('select', props => props['aria-label'] === 'feedback.filter.status').props.onChange({ target: { value: 'in_progress' } })
+  text = (await renderStable(panel({}))).join(' ')
+  if (!promptText().includes('status=in_progress')) throw new Error('prompt should follow status filter: ' + promptText())
+  findNode('select', props => props['aria-label'] === 'feedback.filter.status').props.onChange({ target: { value: 'all' } })
+  await renderStable(panel({}))
+  await clickQueue('feedback.queue.toolbugOther')
+  if (!promptText().includes('feedback.agent.toolbugOther') || rows().length !== 1 || !summaries()[0].includes('其他插件截图超时')) throw new Error('other-plugin queue should only show other plugin toolbugs with its prompt')
+  findNode('select', props => props['aria-label'] === 'feedback.filter.project').props.onChange({ target: { value: 'D:/projA' } })
+  text = (await renderStable(panel({}))).join(' ')
+  if (rows().length !== 0 || promptText() !== '') throw new Error('prompt should hide when filters leave no rows')
+  findButton('feedback.clear').props.onClick()
+  await renderStable(panel({}))
+
+  queueButton('feedback.queue.archived').props.onClick()
   await renderStable(panel({}))
   if (rows().length !== 1 || !summaries()[0].includes('旧工具 bug')) throw new Error('archived queue filter failed')
-  findNode('button', props => props.className === 'pm-fb-queue' && flat(props.children).includes('feedback.queue.active')).props.onClick()
+  if (promptNode()) throw new Error('archived queue should not show an agent prompt')
+  queueButton('feedback.queue.active').props.onClick()
   await renderStable(panel({}))
 
   findNode('select', props => props['aria-label'] === 'feedback.filter.project').props.onChange({ target: { value: 'D:/projA' } })
@@ -836,7 +890,7 @@ try {
   if (rows().length !== 1 || !summaries()[0].includes('proc_report')) throw new Error('search + project filter failed')
   findButton('feedback.clear').props.onClick()
   await renderStable(panel({}))
-  if (rows().length !== 3) throw new Error('clear filters should restore 3 rows')
+  if (rows().length !== 4) throw new Error('clear filters should restore 4 rows')
   findNode('select', props => props['aria-label'] === 'feedback.filter.status').props.onChange({ target: { value: 'in_progress' } })
   await renderStable(panel({}))
   if (rows().length !== 1 || !summaries()[0].includes('proc_report')) throw new Error('status filter failed')
@@ -854,10 +908,10 @@ try {
   findButton('feedback.action.resolve').props.onClick()
   text = (await renderStable(panel({}))).join(' ')
   if (!text.includes('feedback.status.resolved') || !text.includes('feedback.history.resolve') || !findButton('feedback.action.reopen')) throw new Error('resolve did not update drawer and history')
-  if (rows().length !== 2) throw new Error('resolved item should leave active queue')
+  if (rows().length !== 3) throw new Error('resolved item should leave active queue')
   findButton('feedback.action.reopen').props.onClick()
   text = (await renderStable(panel({}))).join(' ')
-  if (!text.includes('feedback.action.start') || rows().length !== 3) throw new Error('reopen did not restore active item')
+  if (!text.includes('feedback.action.start') || rows().length !== 4) throw new Error('reopen did not restore active item')
   findNode('button', props => props['aria-label'] === 'feedback.detail.close').props.onClick()
   await renderStable(panel({}))
 
@@ -1075,6 +1129,77 @@ try {
 } catch (error) {
   failed += 1
   console.error('FAIL project+quest+suspended-menu: ' + (error && error.message || error))
+}
+
+
+// ---- task completion tidy invite row: inline at turn end, locked after the next user reply ----
+try {
+  const rowProps = (sessionId, turn) => ({ t: key => key, sessionId, node: { kind: 'heipm-tidy-invite', data: { turn } } })
+  const renderRow = async (targetPanel, sessionId, turn) => renderStable(React.createElement(targetPanel.rowView, rowProps(sessionId, turn)))
+  const rowButtons = () => renderedNodes.filter(item => item && item.type === 'button' && item.props && String(item.props.className || '').includes('pm-tidy-btn'))
+  if (SOURCE.includes("name: 'shell.overlay'") || SOURCE.includes('pm-tidy-toast')) throw new Error('the floating invite must be removed')
+
+  const panel = await loadPanel({ projects: [questProject], globals: [], questEnabled: true }, 'constraints')
+  const definition = panel.rowDefinition
+  if (!definition || definition.kind !== 'heipm-tidy-invite' || definition.target !== 'chat') throw new Error('conversation row definition missing')
+  if (definition.match({ type: 'user/message', data: {} }) !== null) throw new Error('only turn/end should anchor an invite')
+  if (definition.match({ type: 'turn/end', seq: 9, time: 10, data: { turn: 2, reason: { kind: 'error' } } }) !== null) throw new Error('failed turns must not create invite rows')
+  const event = { type: 'turn/end', seq: 42, time: 123, data: { turn: 3, reason: { kind: 'completed' } } }
+  const location = { kind: 'turn' }
+  const match = definition.match(event)
+  if (!match || match.id !== '3' || match.role !== 'start') throw new Error('turn/end match is wrong: ' + JSON.stringify(match))
+  const state = definition.start({ matches: [], start: undefined }, { event, location }, undefined)
+  if (definition.update({ state, matches: [] }, { event, location }) !== state) throw new Error('static invite state must be stable')
+  const node = definition.buildViewNode({ key: 'heipm-tidy-invite:3', id: '3', state, start: { event, location }, matches: [{ event, location }] })
+  if (!node || node.kind !== 'heipm-tidy-invite' || node.target !== 'chat' || node.anchorSeq !== 42.2 || node.groupTree !== 'turn' || node.visibility !== 'visible' || !node.data || node.data.turn !== 3) throw new Error('invite node is not anchored after the completed turn: ' + JSON.stringify(node))
+  if (typeof panel.rowView !== 'function') throw new Error('conversation.chat.node row view missing')
+
+  TIDY_STATE = { invites: [{ id: 'tidy-1', sessionId: 'session-a', turn: 3, trigger: 'work', clickable: true }], calls: [] }
+  let out = await renderRow(panel, 'session-a', 3)
+  let text = out.join(' ')
+  if (!text.includes('tidy.title') || !text.includes('tidy.body')) throw new Error('invite copy missing: ' + text)
+  if (!renderedNodes.some(item => item && item.type === 'style' && String(item.props && item.props.children || '').includes('.pm-tidy-row'))) throw new Error('inline invite styles must ship with the row component')
+  let buttons = rowButtons()
+  if (buttons.length !== 2 || buttons.some(item => item.props.disabled !== false)) throw new Error('pending invite should offer two enabled buttons')
+  if ((await renderRow(panel, 'session-b', 3)).join(' ').includes('tidy.title')) throw new Error('another session must not see this invite')
+  if ((await renderRow(panel, 'session-a', 4)).join(' ').includes('tidy.title')) throw new Error('another turn must not see this invite')
+  buttons.find(item => String(item.props.children).includes('tidy.decline')).props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  out = await renderRow(panel, 'session-a', 3)
+  if (out.join(' ').includes('tidy.title')) throw new Error('declining should remove the invite row')
+  if (!TIDY_STATE.calls.some(call => call.action === 'tidy.respond' && call.id === 'tidy-1' && call.decision === 'decline')) throw new Error('decline was not sent to the host')
+
+  const acceptPanel = await loadPanel({ projects: [questProject], globals: [], questEnabled: true }, 'constraints')
+  TIDY_STATE = { invites: [{ id: 'tidy-2', sessionId: 'session-a', turn: 4, trigger: 'goal', clickable: true }], calls: [] }
+  out = await renderRow(acceptPanel, 'session-a', 4)
+  if (!out.join(' ').includes('tidy.title')) throw new Error('new invite should appear at its own turn')
+  rowButtons().find(item => String(item.props.children).includes('tidy.accept')).props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  out = await renderRow(acceptPanel, 'session-a', 4)
+  if (out.join(' ').includes('tidy.title')) throw new Error('accepting should remove the invite row')
+  if (!TIDY_STATE.calls.some(call => call.action === 'tidy.respond' && call.id === 'tidy-2' && call.decision === 'accept')) throw new Error('accept was not sent to the host')
+
+  const lockedPanel = await loadPanel({ projects: [questProject], globals: [], questEnabled: true }, 'constraints')
+  TIDY_STATE = { invites: [{ id: 'tidy-3', sessionId: 'session-a', turn: 5, trigger: 'work', clickable: false, lockedAt: 500 }], calls: [] }
+  out = await renderRow(lockedPanel, 'session-a', 5)
+  text = out.join(' ')
+  if (!text.includes('tidy.title') || !text.includes('tidy.locked')) throw new Error('locked invite should stay visible with an explanation: ' + text)
+  buttons = rowButtons()
+  if (buttons.length !== 2 || buttons.some(item => item.props.disabled !== true)) throw new Error('locked invite buttons must be disabled')
+  for (const button of buttons) button.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  if (TIDY_STATE.calls.length !== 0) throw new Error('locked buttons must not send respond requests')
+  out = await renderRow(lockedPanel, 'session-a', 5)
+  if (!out.join(' ').includes('tidy.locked')) throw new Error('locked invite should remain as a disabled record')
+
+  const emptyPanel = await loadPanel({ projects: [questProject], globals: [], questEnabled: true }, 'constraints')
+  TIDY_STATE = { invites: [], calls: [] }
+  out = await renderRow(emptyPanel, 'session-a', 6)
+  if (out.join(' ').includes('tidy.title')) throw new Error('no invite should render without a host invite')
+  console.log('ok   project+tidy-invite-row')
+} catch (error) {
+  failed += 1
+  console.error('FAIL project+tidy-invite-row: ' + (error && error.message || error))
 }
 
 process.exit(failed ? 1 : 0)

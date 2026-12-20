@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 const ignored = /^(?:\.\.|node_modules|vendor|dist|build|out|library|temp|intermediate|examples?|samples?|\.git|\.venv|\.godot)$/i
 function inside(root, file) {
@@ -20,7 +20,7 @@ function json(text) {
 
 export function projectProfile(root, target='.') {
   const platform = ({win32:'windows',darwin:'macos'})[process.platform] ?? process.platform
-  const empty = {directory:null,engine:null,version:null,platform,stacks:[],projectKey:null}
+  const empty = {directory:null,engine:null,version:null,platform,stacks:[],projectKey:null,projectAliases:[]}
   try {
     const base = realpathSync(root), requested = resolve(root,target)
     if (!statSync(base).isDirectory() || !inside(resolve(root),requested)) return empty
@@ -46,9 +46,12 @@ export function projectProfile(root, target='.') {
       if (dir === base || local !== null || stacks.length || engines.length) {
         const [engine=null,raw] = engines.length === 1 ? engines[0] : []
         const version = typeof raw === 'string' && /^\d+(?:\.\d+)*(?:[abfp]\d+)?$/.test(raw) ? raw : null
-        const key = (local ?? read(base,'.dsh/project-key'))?.trim()
-        const projectKey = key && /^\w[\w.-]*$/.test(key) ? key : null
-        return {directory,engine,version,platform,stacks,projectKey}
+        // Workspace folder name is the canonical project key; a legacy .dsh/project-key only survives as an alias.
+        const projectKey = basename(base).normalize('NFC')
+        const legacy = (local ?? read(base,'.dsh/project-key'))?.trim().normalize('NFC')
+        const keyPattern = /^[\p{L}\p{N}_][\p{L}\p{N}_. -]*$/u
+        const projectAliases = legacy && keyPattern.test(legacy) && legacy !== projectKey ? [legacy] : []
+        return {directory,engine,version,platform,stacks,projectKey,projectAliases}
       }
     }
   } catch { return empty }

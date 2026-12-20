@@ -49,10 +49,10 @@ const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 
 
 // ---------- 参数 ----------
 
-const VALUE_FLAGS = { sessions: 'sessions', workspace: 'workspace', 'max-len': 'maxLen', lines: 'lines', limit: 'limit' }
+const VALUE_FLAGS = { sessions: 'sessions', workspace: 'workspace', session: 'session', 'max-len': 'maxLen', lines: 'lines', limit: 'limit' }
 
 function parseArgs(argv) {
-  const flags = { sessions: null, workspace: null, maxLen: null, lines: null, limit: null, verbose: false, help: false }
+  const flags = { sessions: null, workspace: null, session: null, maxLen: null, lines: null, limit: null, verbose: false, help: false }
   const pos = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -85,6 +85,7 @@ function parseArgs(argv) {
     workspace,
     pattern,
     help: flags.help,
+    session: flags.session,
     sessionsFlag: flags.sessions,
     verbose: flags.verbose || !!process.env.SCAN_VERBOSE,
     maxLen: num(flags.maxLen ?? process.env.SCAN_MAXLEN, 300),
@@ -110,6 +111,7 @@ function printHelp() {
 选项：
   --sessions <路径>   会话根目录，或其上级宿主主目录
   --workspace <slug>  指定工作区（也可作为位置参数给出）
+  --session <id>      只查一个会话（session_id 或其片段；输出用 [tN sM] 标出轮次与步骤）
   --max-len <n>       截断长度（默认 300，环境变量 SCAN_MAXLEN）
   --lines <n>         每会话最多打印行数（默认 60，SCAN_LINES）
   --limit <n>         最多处理 N 个会话，按体积降序（默认不限，SCAN_LIMIT）
@@ -293,7 +295,10 @@ function main() {
   }
   const limit = o.limit || Infinity
 
-  for (const { ws, sid, f, size } of sessionsOf(root.dir, workspace).slice(0, limit)) {
+  const wantedSession = o.session ? String(o.session).trim().toLowerCase() : ''
+  const picked = sessionsOf(root.dir, workspace).filter(item => !wantedSession || item.sid.toLowerCase().includes(wantedSession))
+  if (!picked.length) { console.error('[scan-sessions] 没有找到匹配的会话：' + (wantedSession || workspace)); return 2 }
+  for (const { ws, sid, f, size } of picked.slice(0, limit)) {
     let text
     try { text = decode(readFileSync(f)) } catch { continue }
     const events = []
@@ -322,7 +327,7 @@ function main() {
         if (re && !re.test(a)) continue
         const r = results.get(e.data?.callId)
         const res = r ? (r.err ? 'ERR ' + JSON.stringify(r.err).slice(0, 200) : r.t.slice(0, o.maxLen)) : '(无结果)'
-        lines.push(`[t${e.data?.turn}] ${e.data?.name}\n   ARG: ${a.slice(0, o.maxLen)}\n   RES: ${res}`)
+        lines.push(`[t${e.data?.turn}s${e.data?.step}] ${e.data?.name}\n   ARG: ${a.slice(0, o.maxLen)}\n   RES: ${res}`)
         continue
       }
       if (o.mode === 'results' && e.type === 'tool/result') {
@@ -331,7 +336,7 @@ function main() {
         if (!t || (re && !re.test(t))) continue
         const cid = e.data?.callId ?? e.data?.message?.source?.callId ?? '?'
         const nm = callNames.get(cid) ?? '?'
-        lines.push(`[t${e.data?.turn ?? '?'}] ${nm} (${cid})\n   RES: ${t.slice(0, o.maxLen)}`)
+        lines.push(`[t${e.data?.turn ?? '?'}s${e.data?.step ?? '?'}] ${nm} (${cid})\n   RES: ${t.slice(0, o.maxLen)}`)
         continue
       }
       if (o.mode === 'user' && e.type === 'user/message' && e.data?.source?.kind === 'user') {

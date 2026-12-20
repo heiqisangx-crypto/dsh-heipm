@@ -65,7 +65,7 @@ Optional sub-plugin `dsh-heipm-procedures`, **off by default**. It turns proven 
 **Knowledge cards**
 
 - Cards live in a per-user global SQLite store at `~/.dsh/dsh-heipm/procedures.db` and are shared by every project on the machine. Card records are versioned; updates and deletes use the version to prevent concurrent overwrites.
-- The panel groups cards automatically by `category-title` and supports search by name and body. Open launches a centered modal with rendered Markdown plus applicability scope and hints; it becomes full-screen on narrow windows.
+- Filter by primary type, derived group or keyword. No title prefix is required. Untyped legacy cards keep their names and can be found under Unclassified. Open launches a centered modal with rendered Markdown plus applicability scope and hints; it becomes full-screen on narrow windows.
 - Create, edit and delete global cards with structured fields for title, scope, triggers, anchors, procedure steps, verification checks, anti-patterns and notes. Saving globally asks for confirmation, bumps the version on success and closes the modal.
 - With unsaved changes, Cancel, backdrop clicks and `Esc` first ask **Keep editing / Discard / Save and close**; closing or refreshing the page also warns you.
 - Cards from a project's legacy `procedures/` directory can be imported read-only as private drafts without touching the source files. After review a draft can be published globally or rejected; drafts never enter cross-project retrieval directly.
@@ -85,9 +85,10 @@ Optional sub-plugin `dsh-heipm-procedures`, **off by default**. It turns proven 
 | Tool / entry point | Purpose |
 | --- | --- |
 | `proc_find` | Targeted retrieval with several short tags; returns card name, scope, procedure steps, verification checks and health. Applicability filtering is supported, and zero matches suggest splitting the tags |
-| `proc_card` | Read, create and update cards; review private drafts, publish or reject them; export, diff and re-import; consume feedback for archiving when saving a card |
-| `proc_report` | Report `success` / `fail` / `worse` / `skip` with a reason and step count for a card; maintains health and first-run baselines. Before delivery, check `pending` for unreported cards; next-run hints point at possible improvements |
-| `proc_inbox_add` / `proc_inbox_list` | Record and list pending pitfall notes. Optional kinds separate new pits, card fixes and tool issues; duplicates are detected and a read-only Markdown snapshot is written. A cardfix reply includes the current card and feedbackSeq so the agent can fix it in the same turn; a pit reply requires same-turn triage |
+| `proc_card` | Read cards by `name` or `id` and get their `openFeedback`; edit with `create` / `update` / `save` / `set` / `patch` (`patch` returns a field-level `changes` receipt); archive several pit / cardfix tickets in one save with `feedbackSeqs` (legacy `feedbackSeq` and `inbox` snapshots still work); maintenance reads with `maintenance:true` stay out of adoption stats; review private drafts (`review-pending`), publish or reject them; export, diff and re-import |
+| `proc_report` | Report `success` / `fail` / `worse` / `skip` with a reason and step count for a card; maintain health and first-run baselines. Check `pending` before delivery, and batch-confirm maintenance reads with `readSeqs` on `skip` |
+| `proc_feedback_list` | Unified project feedback inventory across pit / cardfix / toolbug, open items by default; returns stable `seq`, `kind`, `cardId`, `cardName`, `text` and `createdAt` for `feedbackSeqs` archiving |
+| `proc_inbox_add` / `proc_inbox_list` | Record feedback (new pits, card fixes and tool issues with duplicate detection and a read-only snapshot). `proc_inbox_list` is the legacy pit-only snapshot view. A cardfix reply includes the current card and feedbackSeq so the agent can fix it in the same turn; a pit reply requires same-turn triage |
 | `procedures-writing` skill | Loaded on demand for card-writing criteria, categories, scope, field requirements and legacy review rules |
 | Slash commands | `/proc-find` lookup, `/proc-scan` mine past sessions for lessons, `/proc-audit` static card-store audit, `/proc-review` usage by review window, `/proc-stats` freshness/hit rate/success rate/efficiency, `/proc-probe` check which cards a task phrase triggers, and `/proc-accept confirm [task or requirement id / session]` to start a retrospective only after explicit user acceptance |
 

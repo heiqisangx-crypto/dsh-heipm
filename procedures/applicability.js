@@ -10,15 +10,16 @@ export function deriveApplicability(meta = {}, body = '') {
     fields.add(key)
   }
   if (fields.size && /^\s*(```|~~~)/m.test(header)) reasons.push('卡头含代码示例，需核对字段来源')
-  const list = key => {
+  const list = (key, lower = true) => {
     const raw = text(key)
     if (!raw) return []
-    const items = raw.split(/[,，、]/).map(item => item.trim().toLowerCase())
+    const items = raw.split(/[,，、]/).map(item => item.trim())
     if (items.some(item => !item)) reasons.push(`${key}含空项`)
-    return [...new Set(items.filter(Boolean))]
+    const values = items.filter(Boolean)
+    return [...new Set(lower ? values.map(item => item.toLowerCase()) : values)]
   }
   const raw = text('Scope')
-  const projectKey = /^project:([\w][\w.-]*)$/.exec(raw)?.[1] ?? null
+  const projectKey = /^project:([\p{L}\p{N}_][\p{L}\p{N}_. -]*)$/u.exec(raw)?.[1]?.normalize('NFC') ?? null
   const scope = projectKey ? 'project' : ['general','stack','tool'].includes(raw) ? raw : 'unknown'
   const engines = list('引擎').map(item => {
     const match = /^(\w[\w.+-]*)(?:@(\d+(?:\.\d+)*))?$/.exec(item)
@@ -26,10 +27,15 @@ export function deriveApplicability(meta = {}, body = '') {
     return { name:match?.[1] ?? item, version:match?.[2] ?? null }
   })
   const platforms = list('平台')
-  const requiredTools = list('工具依赖')
+  const requiredTools = list('工具依赖', false)
   const excludes = list('排除项')
-  const targets = [...platforms, ...requiredTools, ...engines.map(engine => engine.name)]
-  if ([...platforms, ...requiredTools].some(item => !/^\w[\w.+-]*$/.test(item))) reasons.push('平台或工具标识未确认')
+  const requiredToolsLower = requiredTools.map(item => item.toLowerCase())
+  const targets = [...platforms, ...requiredToolsLower, ...engines.map(engine => engine.name)]
+  if (platforms.some(item => !/^\w[\w.+-]*$/.test(item))) reasons.push('平台或工具标识未确认')
+  // Software names can be Chinese or contain spaces/case; placeholder text is still rejected.
+  const toolName = /^[\p{L}\p{N}_][\p{L}\p{N}_.+ -]*$/u
+  const toolPlaceholder = /^(?:未确认|待确认|未知|待定|无|none|null|unknown|tbd|todo|n\/?a)$/i
+  if (requiredTools.some(item => !toolName.test(item) || toolPlaceholder.test(item))) reasons.push('平台或工具标识未确认')
   if (projectKey) targets.push(raw.toLowerCase())
   if (excludes.some(item => targets.includes(item))) reasons.push('适用条件与排除项冲突')
   const principle = text('通用原理') || null

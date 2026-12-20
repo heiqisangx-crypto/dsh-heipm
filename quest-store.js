@@ -1,4 +1,6 @@
 // Quest store: SQLite-backed task list storage (node:sqlite, zero deps).
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 export const QUEST_DB_RELATIVE = '.dsh/dsh-heipm/quest.db'
@@ -45,6 +47,8 @@ function ensureSuspensionColumns(db) {
 }
 
 export function openQuestDb(file) {
+  // 首次读取空项目时 .dsh/dsh-heipm 还不存在，先建目录再打开 SQLite 文件。
+  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = DELETE')
   db.exec('PRAGMA busy_timeout = 5000')

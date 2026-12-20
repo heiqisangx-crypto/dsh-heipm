@@ -21,7 +21,9 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 
 - 知识卡存放在全局 SQLite 卡片库，同一系统用户的所有项目共用。
 - 支持按卡片名称和正文搜索。
-- 卡片按 `分类-标题` 自动分组，分组可展开/收起，折叠状态保存在浏览器 `localStorage`。
+- 标题不强制分类前缀。`meta.主类型` 只填一个中文值：执行组（流程、操作）、保障组（排障、验证）、指导组（约束、说明）。组别由类型推导，不影响 `Scope`，不授予操作权限。
+- 旧卡缺字段显示「未分类」，保留原名和引用，不从前缀推断类型。混合卡按主要用途选择，独立可复用的内容再拆分。正反例及决策表见写卡技能。
+- 反馈错分时提供实际问法、当前与期望类型、理由。卡片内容或类型错误走 `cardfix`，工具读写或显示异常走 `toolbug`；不要通过重命名修正类型。
 - 顶部显示知识卡数量，以及「导入本项目旧卡」「审阅未发布卡」「新建卡片」入口。
 
 ### 详情与编辑弹窗
@@ -76,7 +78,8 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 
 - 管理表格列：类型、摘要、关联对象、来源项目、状态、创建时间（打开中的项还显示停留天数）、查看。
 - 支持点击行、键盘 Enter/Space 或「查看」按钮打开右侧详情抽屉；宽屏为并排侧栏，较窄窗口为覆盖式抽屉。
-- 抽屉展示：类型和状态标签、反馈编号、完整摘要、来源项目、关联卡片或工具、创建/更新/关闭时间、处理结果、处理操作和历史时间线。
+- 有待办时，反馈中心顶部显示「让 agent 自行处理」区域：`待处理` 汇总页不显示具体话术，只提示到具体类型子页获取；`待整理`、`卡片待修`、`dsh-heipm 问题`、`其他插件问题` 各有独立可复制提示词；`已归档` 不显示。提示词会跟随当前项目、状态、创建时间和搜索筛选，并附上当前结果数与对应反馈 `seq`；筛选后没有结果时自动隐藏。
+- 抽屉展示：类型和状态标签、反馈编号、完整摘要、来源项目、来源会话 `session_id` 与会话步骤（`turn` / `step` / `sessionSeq`）、关联卡片或工具、创建/更新/关闭时间、处理结果、处理操作和历史时间线。新反馈自动记录会话与步骤；旧反馈没有这两个字段，显示「未记录」，agent 会用来源项目 + 创建时间去会话日志里查找。
 - 处理历史由 `note_events` 记录，包括创建、开始处理、解决、忽略、重新打开，以及操作者（agent / 用户 / 保存卡片触发）和时间。
 
 ### 三类反馈的状态流转
@@ -85,7 +88,7 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 | --- | --- | --- |
 | 待整理 `pit` | 标记已解决、忽略、重新打开 | 手动操作必须填写处理说明或忽略原因；由 `proc_card` 整理入卡后自动归档并关联卡片版本 |
 | 卡片待修 `cardfix` | 去修卡、忽略、重新打开；目标卡不存在时可手动标记解决 | 从「去修卡」进入原卡片编辑器，保存卡片时在同一事务中生成新版本并自动归档该反馈，记录关联版本；agent 收到 `proc_inbox_add` 返回的 `card` 与 `feedbackSeq` 后，会在当轮立即改卡并归档 |
-| 工具问题 `toolbug` | 开始处理、标记已解决、忽略、重新打开 | 开始处理变为处理中；解决必须填写修复说明/版本；忽略必须填写原因；这是插件自身问题，只记录，不要求项目工作区的 agent 修复 |
+| 工具问题 `toolbug` | 开始处理、标记已解决、忽略、重新打开 | 按归属拆成 `dsh-heipm` 与 `other`（其他插件）两类；`proc_*` / `quest_*` 自动归 `dsh-heipm`，其余归 `other`，记录时可用 `plugin` 显式指定，旧记录按工具名或摘要回推。开始处理变为处理中；解决必须填写修复说明/版本；忽略必须填写原因；项目工作区仍只记录、不负责修，反馈中心分别提供处理提示词 |
 
 - 共享状态：`open` 待处理、`in_progress` 处理中、`resolved` 已解决、`dismissed` 已忽略。
 - `cardfix` 自动归档会校验目标卡一致；保存错卡会整体回滚，卡片版本和反馈状态都不会被错误修改。
@@ -98,18 +101,21 @@ DSH 侧边栏 → **项目管理** → 左侧选择项目或全局 → **经验�
 
 - 子插件加载时向系统提示词注入经验流程规则（`compact.md`）：每轮先按阶段用多短 tag 查卡、按卡执行与验证、真实上报结果、踩坑当场分流记录，以及经验卡结算格式。
 - 注册 `procedures-writing` 技能：写卡判据、分类与适用范围、字段要求、入卡与维护流程、旧卡审阅。
-- **知识卡待办当轮自动收口**：`proc_inbox_add` 返回 `cardfix` 时，直接给出 `card`（id / rev / body）与 `feedbackSeq`，agent 在同一轮调用 `proc_card update` 改卡并在保存时归档，不再等用户说「修复」，也不用再查修复指令；返回 `pit` 时要求本轮结束前分流（够格入卡并归档，不够格保留并说明原因）；`toolbug` 只记录，留给插件侧。
+- **知识卡待办当轮自动收口**：`proc_inbox_add` 返回 `cardfix` 时，直接给出 `card`（id / rev / body）与 `feedbackSeq`，agent 在同一轮调用 `proc_card update` 改卡并在保存时归档，不再等用户说「修复」，也不用再查修复指令；返回 `pit` 时要求本轮结束前分流（够格入卡并归档，不够格保留并说明原因）；`toolbug` 只记录，留给插件侧，并拆成 `dsh-heipm`（可到本地插件工作区修复）与其他插件（记录保留，按需处理，不要求专门工作区）两类。
+- **反馈工作流低摩擦入口**：`proc_feedback_list` 统一列出 pit / cardfix / toolbug，支持用 `kind:'toolbug'` + `plugin:'dsh-heipm'|'other'` 按归属筛选，返回稳定 `seq`、`plugin` 与卡名；`proc_card` 的 `feedbackSeqs` 支持一次保存批量归档，`patch` 支持字段级局部修改并返回 diff 摘要；`read` 支持按 `id`、返回该卡未归档反馈，`maintenance:true` 的维护/查重读卡不进入采用统计；`proc_report` 的 `readSeqs` 支持批量 skip。
+- **Scope 写实规则**：仅本项目的卡必须写 `Scope: project:<当前工作区根目录的文件夹名原样>`（不是简称、别名或自拟名）；指定软件的卡写 `Scope: tool` + `工具依赖：<软件名>`（如 飞书 / Feishu），不能把软件写成 `平台: windows`；`平台` 只写操作系统。旧 `.dsh/project-key` 只作为历史兼容别名。
 - 提示词相关改动需要重启 DSH 并新开会话才会进入已有会话。
 
 ### 工具（由主插件按标记挂载）
 
 | 工具 | 当前作用 |
 | --- | --- |
-| `proc_find` | 多短 tag 定向检索知识卡，返回卡名、适用范围、流程/验券摘要、健康度等；未命中会提示拆词重查 |
-| `proc_card` | 读卡、建卡、更新；审阅私有草稿（pending/inspect/publish）；导出/差异/回导（export/changes/apply）；保存时可传 inbox 或 feedbackSeq 消费 `pit` / `cardfix` 反馈完成归档 |
-| `proc_report` | 上报某张卡的 success / fail / worse / skip，带原因或步数；维护健康度与首发步数基线；交付前可查 pending 漏报 |
+| `proc_find` | 多短 tag 定向检索知识卡，返回卡名、适用范围、流程/验券摘要、健康度等；未命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中、采用或待确认 |
+| `proc_card` | 读卡（`name` 或 `id`，返回 `openFeedback`）；`create` / `update` 整篇正文，`save` 整卡字段，`set` 单字段，`patch` 字段级追加/移除/设置并返回 `changes` 摘要；审阅私有草稿（`review-pending` / `inspect` / `publish`，旧名 `pending` 兼容）；导出/差异/回导（export/changes/apply）；`feedbackSeqs` 或 `feedbackSeq` 随保存批量归档 `pit` / `cardfix`，旧 `inbox` 快照仍兼容；保存后提示仍未归档的反馈；`maintenance:true` 读卡不计入采用统计 |
+| `proc_report` | 上报某张卡的 success / fail / worse / skip，带原因或步数；维护健康度与首发步数基线；交付前可查 pending 漏报；`skip` 支持 `readSeqs` 批量确认维护/查重读卡记录 |
+| `proc_feedback_list` | 统一反馈清单：按项目、状态、类型列出 pit / cardfix / toolbug，返回稳定 `seq / kind / cardId / cardName / text / createdAt` 以及来源会话 `sessionId / turn / step / sessionSeq / callId`；默认列出本项目全部未办结（含处理中），`projectPath:'all'` 可跨项目盘点 |
 | `proc_inbox_add` | 记录一条反馈：默认 `pit` 新坑；`cardfix` 需传 `card`，返回当前卡 `card`（id / rev / body）、`feedbackSeq` 与当轮修复指令；`toolbug` 可选传 `tool` 记录工具名，只留给插件侧；均进入 SQLite 反馈存储并生成只读快照 |
-| `proc_inbox_list` | 列出当前项目仍待整理的 `pit` 反馈，返回行号和只读快照路径；不返回卡片待修、工具问题或已归档项 |
+| `proc_inbox_list` | 旧版 pit 专用列表：列出当前项目仍待整理的 `pit` 反馈，返回行号和只读快照路径；新流程请用 `proc_feedback_list` |
 
 ### 斜杠命令
 
@@ -144,7 +150,7 @@ SQLite 全局库模式下，统计/体检类命令使用临时导出的只读视
 | 文件 | 职责 |
 | --- | --- |
 | `procedures/index.js` | 子插件入口：初始化存储、注入提示词、注册技能与命令 |
-| `procedures/tools.js` | `proc_find` / `proc_report` / `proc_inbox_add` / `proc_inbox_list` 与命令定义 |
+| `procedures/tools.js` | `proc_find` / `proc_report` / `proc_inbox_add` / `proc_inbox_list` / `proc_feedback_list` 与命令定义 |
 | `procedures/backend.js` | SQLite 后端组合与面板 API 实现 |
 | `procedures/store.js` | 卡片库 schema、版本写入、事务 |
 | `procedures/editor.js` | 卡片编辑器、保存、私有草稿审阅；`cardfix` 保存联动归档 |

@@ -65,7 +65,7 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 **知识卡**
 
 - 卡片存放在系统用户级的全局 SQLite 库 `~/.dsh/dsh-heipm/procedures.db`，同一台机器的所有项目共用；主数据带版本，更新、删除使用版本号防并发覆盖。
-- 面板按「分类-标题」自动分组，支持按名称和正文搜索。「打开」进入居中弹窗：正文按 Markdown 渲染，同时展示适用范围与适用性提示；窄屏下自动全屏。
+- 面板支持按主类型、所属组和关键词筛选。标题无需前缀，未标类型的旧卡保留原名，可筛选「未分类」。「打开」进入居中弹窗：正文按 Markdown 渲染，同时展示适用范围与适用性提示；窄屏下自动全屏。
 - 支持新建、编辑、删除全局知识卡，结构化字段包括标题、适用范围、触发条件、锚点、流程步骤、验券、反例与注意事项。保存到全局前有确认，保存成功后更新版本并关闭弹窗。
 - 有未保存修改时，取消、点遮罩、按 `Esc` 都会先确认「继续编辑 / 不保存 / 保存并关闭」，刷新或关闭页面也会提醒。
 - 可以只读导入项目旧版 `procedures/` 卡片为私有草稿，原文件不变；草稿审阅后可发布为全局卡或拒绝，不会直接进入跨项目检索。
@@ -84,10 +84,11 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 
 | 工具 / 入口 | 作用 |
 | --- | --- |
-| `proc_find` | 用多个短 tag 定向查卡，返回名称、适用范围、流程步骤、验收检查与健康度；支持适用性过滤，零命中会提示拆词重查 |
-| `proc_card` | 读卡、建卡、改卡；读取与审阅私有草稿、发布或拒绝，导出 / 查看差异 / 回导；保存时可消费反馈完成归档 |
-| `proc_report` | 上报某张卡的 `success` / `fail` / `worse` / `skip` 及原因、步数，维护健康度与首发步数基线；交付前可查 `pending` 漏报，并给出下一次改进提示 |
-| `proc_inbox_add` / `proc_inbox_list` | 记录并列出待处理的新坑线索；可选类型区分新坑、卡片待修、工具问题，自动判重并生成只读 Markdown 快照；cardfix 返回当前卡与 feedbackSeq 供当轮直接修复，pit 返回当轮分流指令 |
+| `proc_find` | 用多个短 tag 定向查卡，返回名称、适用范围、流程步骤、验收检查与健康度；支持适用性过滤，零命中会提示拆词重查；纯维护/查重传 `maintenance:true`，不计命中或待确认 |
+| `proc_card` | 读卡（支持 `name` / `id`，返回该卡 `openFeedback`）；`create` / `update` / `save` / `set` / `patch` 改卡，`patch` 返回字段级 `changes` 摘要；`feedbackSeqs` 可随一次保存批量归档 pit / cardfix（兼容 `feedbackSeq` 与 `inbox` 快照）；`maintenance:true` 的维护读卡不计入采用统计；读取与审阅私有草稿（`review-pending`）、发布或拒绝，导出 / 查看差异 / 回导 |
+| `proc_report` | 上报某张卡的 `success` / `fail` / `worse` / `skip` 及原因、步数，维护健康度与首发步数基线；交付前可查 `pending` 漏报；`skip` 支持 `readSeqs` 批量确认维护读卡记录 |
+| `proc_feedback_list` | 统一列出本项目 pit / cardfix / toolbug 反馈，默认只看未办结；返回稳定 `seq`、`kind`、`cardId`、`cardName`、`text`、`createdAt`，用于 `feedbackSeqs` 归档 |
+| `proc_inbox_add` / `proc_inbox_list` | 记录反馈（新坑 / 卡片待修 / 工具问题，自动判重并生成只读快照）；`proc_inbox_list` 是旧版 pit 专用快照入口。cardfix 返回当前卡与 feedbackSeq 供当轮直接修复，pit 返回当轮分流指令 |
 | `procedures-writing` 技能 | 按需加载写卡判据、分类、适用范围、字段要求与旧卡审阅流程 |
 | 斜杠命令 | `/proc-find` 查卡、`/proc-scan` 扫历史会话挖经验、`/proc-audit` 卡片库体检、`/proc-review` 按复核期统计、`/proc-stats` 看新鲜度/命中率/成功率/效率、`/proc-probe` 验证任务词触发、`/proc-accept confirm [任务或需求编号 / session]` 在用户明确验收后触发复盘 |
 

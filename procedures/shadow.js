@@ -26,7 +26,7 @@ export function observeShadow(ctx,backend,record,{enabled=false,handoff}={}) {
       if (!job) return decision
       const {unit}=backend.ledger.scope(project,String(agent.id))
       const profile=searchProfile(ctx,agent,project,job.targetPath)
-      if (!job.targetPath) Object.assign(profile,{directory:null,engine:null,version:null,projectKey:null,stacks:[]})
+      if (!job.targetPath) Object.assign(profile,{directory:null,engine:null,version:null,projectKey:null,projectAliases:[],stacks:[]})
       const context=digest([agent.id,project,profile,unit])
       const result=findCards('.',job.keyword,6,backend,profile)
       if (job.stage==='requirements') {

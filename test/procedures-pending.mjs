@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { openStore, saveCard } from '../procedures/store.js'
 import { createBackend } from '../procedures/backend.js'
 import { observeUsage } from '../procedures/observe.js'
-import { registerReportTool } from '../procedures/tools.js'
+import { registerFindTool, registerReportTool } from '../procedures/tools.js'
 
 function setup() {
   const db = openStore(':memory:')
@@ -25,7 +25,7 @@ function setup() {
   function pending(range = 'session') {
     return backend.ledger.pending(project, { agent }, range).map(row => ({ ...row }))
   }
-  return { db, backend, project, agent, hit, read, pending }
+  return { db, backend, project, agent, emit, hit, read, pending }
 }
 
 // steps 命中才产生待处理；summary/旧 hit 不算，且 summary 不能取消已有待处理。
@@ -50,6 +50,22 @@ function setup() {
     assert.equal(s.pending()[0].source, 'read', 'reading replaces the hit origin')
     s.backend.report({ project: s.project, card: 'steps-card', result: 'success' }, { agent: s.agent, callId: 'report-1' })
     assert.equal(s.pending().length, 0, 'report clears pending')
+  } finally { s.db.close() }
+}
+
+// 维护检索不记统计也不产生待确认；普通检索仍进入待确认。
+{
+  const s = setup()
+  try {
+    let registered = null
+    const off = registerFindTool({ tools:{ register(tool) { registered = tool; return () => {} } } }, s.backend)
+    assert.equal(registered.parameters.properties.maintenance.type, 'boolean')
+    s.emit('maintenance-search', 'proc_find', { total:1, cards:[{ card:'steps-card', mode:'steps' }] }, { args:{ keyword:'维护', maintenance:true } })
+    assert.equal(s.pending().length, 0, 'maintenance search must not create pending')
+    assert.equal(s.db.prepare('SELECT count(*) AS n FROM usage_event WHERE call=?').get('maintenance-search').n, 0, 'maintenance search must not enter usage stats')
+    s.hit('normal-search', 'steps-card', 'steps')
+    assert.equal(s.pending().length, 1, 'ordinary search still tracks adoption')
+    off?.()
   } finally { s.db.close() }
 }
 
@@ -258,6 +274,61 @@ function setup() {
     assert.equal('baselineUpdated' in reply, false)
     assert.equal(s.backend.fields('steps-card').card.meta['首发步数'], undefined)
     assert.equal(s.pending().length, 0)
+  } finally { s.db.close() }
+}
+
+// 跨单元：session 命中后切到 requirement / task 再读卡并 skip，旧 hit 由后续读卡接管，不再残留。
+for (const nextUnit of ['requirement:r18', 'task:r1-i1']) {
+  const s = setup()
+  try {
+    s.backend.ledger.bind(s.project, s.agent.id, 'session:' + s.agent.id, 1)
+    s.hit('session-hit', 'steps-card', 'steps')
+    const oldHit = s.pending('session')[0]
+    assert.equal(oldHit.source, 'hit')
+    s.backend.ledger.bind(s.project, s.agent.id, nextUnit, 2)
+    s.read('new-unit-read', 'steps-card')
+    const rows = s.pending('session')
+    assert.equal(rows.length, 1, nextUnit + ' keeps only the latest touch of the same card')
+    assert.equal(rows[0].source, 'read')
+    assert.equal(rows[0].unit, nextUnit)
+    assert.ok(rows[0].readSeq > oldHit.readSeq)
+    assert.equal(s.pending('unit')[0].readSeq, rows[0].readSeq)
+    s.backend.report(
+      { project: s.project, card: 'steps-card', result: 'skip', reason: '新单元已核对正文，不适用', readSeq: rows[0].readSeq },
+      { agent: s.agent, callId: 'new-unit-skip' },
+    )
+    assert.deepEqual(s.pending('session'), [], 'skipping in the new unit also settles the old session hit')
+    assert.deepEqual(s.pending('unit'), [])
+    assert.equal(s.db.prepare("SELECT count(*) n FROM usage_event WHERE kind='skip'").get().n, 1, 'old hit must not need a second confirmation')
+  } finally { s.db.close() }
+}
+
+// 版本：命中后当轮修卡，旧版 hit 自动作废；只保留新版 read，报 success 后无残留。
+{
+  const s = setup()
+  try {
+    s.hit('old-hit', 'steps-card', 'steps')
+    const oldHit = s.pending('session')[0]
+    assert.equal(oldHit.source, 'hit')
+    assert.equal(oldHit.rev, 1)
+    const row = s.backend.lookup('steps-card')
+    const next = saveCard(s.db, { id: row.id, rev: row.rev, name: 'steps-card', body: '# steps-card\n\n> **首发步数**：4\n', reviewed: true })
+    assert.equal(next.rev, row.rev + 1)
+    assert.deepEqual(s.pending('session'), [], 'old-revision hit is stale after the card is revised')
+    s.read('new-read', 'steps-card')
+    const rows = s.pending('session')
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].source, 'read')
+    assert.equal(rows[0].rev, next.rev)
+    assert.notEqual(rows[0].readSeq, oldHit.readSeq)
+    assert.throws(
+      () => s.backend.report({ project: s.project, card: 'steps-card', result: 'success', readSeq: oldHit.readSeq }, { agent: s.agent, callId: 'stale-report' }),
+      /阅读记录不存在|已处理|待确认/,
+      'an old-revision hit is no longer offered for reporting',
+    )
+    const ok = s.backend.report({ project: s.project, card: 'steps-card', result: 'success', readSeq: rows[0].readSeq }, { agent: s.agent, callId: 'new-success' })
+    assert.equal(ok.result, 'success')
+    assert.deepEqual(s.pending('session'), [], 'reporting the new revision leaves no stale hit')
   } finally { s.db.close() }
 }
 

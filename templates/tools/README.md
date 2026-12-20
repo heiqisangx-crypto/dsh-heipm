@@ -173,6 +173,9 @@ node tools/scan-sessions.mjs list
 node tools/scan-sessions.mjs calls "<关键词正则>"
 node tools/scan-sessions.mjs calls <工作区> "ERR|denied|失败|不生效"
 
+# 只查反馈里记录的会话（calls / results 的每行会带 [t轮次 s步骤]）
+node tools/scan-sessions.mjs calls <工作区> --session <session_id>
+
 # 列真人发言（找需求与痛点最快）
 node tools/scan-sessions.mjs user "为什么|不对|还是不行"
 
@@ -189,13 +192,14 @@ node tools/scan-sessions.mjs say "根因|其实是"
 | --- | --- | --- | --- |
 | `--sessions <路径>` | `DSH_HOME` / `DSH_SESSIONS` | 见上文 | 会话根位置 |
 | `--workspace <slug>` | — | 自动取最大 | 目标工作区 |
+| `--session <id>` | — | 不限 | 只查匹配的 session_id（可给片段） |
 | `--max-len <n>` | `SCAN_MAXLEN` | 300 | 单条参数/结果/发言的截断长度 |
 | `--lines <n>` | `SCAN_LINES` | 60 | 每个会话最多打印多少行 |
 | `--limit <n>` | `SCAN_LIMIT` | 不限 | 最多处理多少个会话（按文件体积降序） |
 | `--verbose` | `SCAN_VERBOSE=1` | 关 | 打印会话根解析过程 |
 | `--help` | — | — | 用法 |
 
-正则用 JS 语法。`calls` 模式下正则匹配的是**工具参数**（不是结果）。
+正则用 JS 语法。`calls` 模式下正则匹配的是**工具参数**（不是结果）。`calls` / `results` 的行首 `[tN sM]` 对应反馈记录的 `turn` / `step`，可据此定位会话的哪一步。
 
 ### 必须保住的三个机制（踩过坑换来的，别顺手简化掉）
 

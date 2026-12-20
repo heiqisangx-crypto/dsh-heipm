@@ -299,6 +299,16 @@ window.__ModuleLoader__.load({
       }
       .pm-fb-queue[aria-selected='true'] .pm-fb-queue-count { background: color-mix(in srgb, var(--pm-accent) 18%, transparent); }
       .pm-fb-toolbar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px 12px; }
+      .pm-fb-agent {
+        flex: 0 0 auto; display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+        margin: 0 24px 8px; padding: 10px 12px; border: 1px solid var(--pm-fb-line); border-radius: 10px;
+        background: var(--pm-accent-softer);
+      }
+      .pm-fb-agent-copy { flex: 1 1 320px; min-width: 0; }
+      .pm-fb-agent-title { font-size: 12px; font-weight: 650; color: var(--dsw-alias-label-primary); }
+      .pm-fb-agent-lead { margin: 3px 0 0; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
+      .pm-fb-agent-quote { margin-top: 5px; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+      .pm-fb-agent > .pm-btn { flex: 0 0 auto; align-self: center; }
       .pm-fb-search { flex: 1 1 220px; min-width: 160px; max-width: 360px; }
       .pm-fb-select { width: auto; min-width: 112px; max-width: 190px; }
       .pm-fb-result-count { margin-left: auto; color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -412,6 +422,9 @@ window.__ModuleLoader__.load({
 
     const EN = {
       'global.scope': 'Shared library',
+      'type.label':'Primary type', 'type.all':'All types', 'type.groups':'All groups', 'type.none':'Unclassified',
+      'type.workflow':'Workflow', 'type.operation':'Operation', 'type.trouble':'Troubleshooting', 'type.verify':'Verification', 'type.policy':'Policy', 'type.reference':'Reference',
+      'type.execute':'Execution', 'type.ensure':'Assurance', 'type.guide':'Guidance', 'type.preview':'Preview',
       'scope.general':'General', 'scope.project':'Project', 'scope.stack':'Stack', 'scope.tool':'Tool',
       'scope.unknown':'Unconfirmed', 'scope.review':'Review needed', 'scope.declared':'Declared',
       'scope.engines':'Engine', 'scope.platforms':'Platform', 'scope.requiredTools':'Requires', 'scope.excludes':'Excludes',
@@ -457,6 +470,9 @@ window.__ModuleLoader__.load({
 
     const ZH = {
       'global.scope': '全局知识库',
+      'type.label':'主类型', 'type.all':'全部类型', 'type.groups':'全部分组', 'type.none':'未分类',
+      'type.workflow':'流程', 'type.operation':'操作', 'type.trouble':'排障', 'type.verify':'验证', 'type.policy':'约束', 'type.reference':'说明',
+      'type.execute':'执行', 'type.ensure':'保障', 'type.guide':'指导', 'type.preview':'预览',
       'scope.general':'通用', 'scope.project':'项目', 'scope.stack':'技术栈', 'scope.tool':'工具',
       'scope.unknown':'未确认', 'scope.review':'待复核', 'scope.declared':'已声明',
       'scope.engines':'引擎', 'scope.platforms':'平台', 'scope.requiredTools':'依赖', 'scope.excludes':'排除',
@@ -502,7 +518,7 @@ window.__ModuleLoader__.load({
 
     Object.assign(EN, {
       'views.cards':'Cards', 'views.feedback':'Feedback center',
-      'feedback.queue.active':'Open', 'feedback.queue.pit':'Triage', 'feedback.queue.cardfix':'Card fixes', 'feedback.queue.toolbug':'Tool issues', 'feedback.queue.archived':'Archived',
+      'feedback.queue.active':'Open', 'feedback.queue.pit':'Triage', 'feedback.queue.cardfix':'Card fixes', 'feedback.queue.toolbugHeipm':'dsh-heipm issues', 'feedback.queue.toolbugOther':'Other plugin issues', 'feedback.queue.archived':'Archived',
       'feedback.search.placeholder':'Search feedback, cards, projects…',
       'feedback.filter.project':'Project', 'feedback.filter.allProjects':'All projects', 'feedback.filter.status':'Status', 'feedback.filter.allStatuses':'All statuses',
       'feedback.filter.time':'Created', 'feedback.filter.anyTime':'Any time', 'feedback.filter.days7':'Last 7 days', 'feedback.filter.days30':'Last 30 days', 'feedback.filter.days90':'Last 90 days',
@@ -511,18 +527,29 @@ window.__ModuleLoader__.load({
       'feedback.empty.title':'No feedback yet', 'feedback.empty.body':'New pitfalls, card fixes and tool issues reported by agents will appear here.',
       'feedback.nomatch.title':'No matching feedback', 'feedback.nomatch.body':'Try another queue or clear some filters.',
       'feedback.col.type':'Type', 'feedback.col.summary':'Summary', 'feedback.col.related':'Related', 'feedback.col.project':'Project', 'feedback.col.status':'Status', 'feedback.col.created':'Created', 'feedback.col.action':'Action', 'feedback.view':'View',
-      'feedback.kind.pit':'Triage', 'feedback.kind.cardfix':'Card fix', 'feedback.kind.toolbug':'Tool issue',
+      'feedback.kind.pit':'Triage', 'feedback.kind.cardfix':'Card fix', 'feedback.kind.toolbug':'Tool issue', 'feedback.kind.toolbugHeipm':'dsh-heipm issue', 'feedback.kind.toolbugOther':'Other plugin issue',
       'feedback.status.open':'Open', 'feedback.status.in_progress':'In progress', 'feedback.status.resolved':'Resolved', 'feedback.status.dismissed':'Dismissed',
       'feedback.related.none':'—', 'feedback.related.cardMissing':'Card missing', 'feedback.related.toolGeneric':'Plugin tool',
-      'feedback.detail.title':'Feedback details', 'feedback.detail.id':'Feedback', 'feedback.detail.project':'Source project', 'feedback.detail.created':'Created', 'feedback.detail.updated':'Updated', 'feedback.detail.resolvedAt':'Closed', 'feedback.detail.card':'Related card', 'feedback.detail.tool':'Related tool', 'feedback.detail.resolution':'Resolution', 'feedback.detail.history':'Activity', 'feedback.detail.note':'Resolution / reason',
+      'feedback.detail.title':'Feedback details', 'feedback.detail.id':'Feedback', 'feedback.detail.project':'Source project', 'feedback.detail.session':'Session', 'feedback.detail.step':'Session step', 'feedback.detail.notRecorded':'Not recorded', 'feedback.detail.created':'Created', 'feedback.detail.updated':'Updated', 'feedback.detail.resolvedAt':'Closed', 'feedback.detail.card':'Related card', 'feedback.detail.tool':'Related tool', 'feedback.detail.resolution':'Resolution', 'feedback.detail.history':'Activity', 'feedback.detail.note':'Resolution / reason',
       'feedback.detail.placeholder':'Describe the fix, version, or why this is dismissed…', 'feedback.detail.noteHint':'Required when resolving or dismissing.', 'feedback.detail.requiredResolve':'Add a resolution note before marking as resolved.', 'feedback.detail.requiredDismiss':'Add a reason before dismissing.', 'feedback.detail.close':'Close details',
       'feedback.action.start':'Start', 'feedback.action.resolve':'Mark resolved', 'feedback.action.dismiss':'Dismiss', 'feedback.action.reopen':'Reopen', 'feedback.action.fixCard':'Fix card', 'feedback.action.working':'Working…', 'feedback.action.openCardFailed':'Could not open the target card. It may have been deleted.',
       'feedback.history.created':'Feedback recorded', 'feedback.history.start':'Started', 'feedback.history.resolve':'Resolved', 'feedback.history.dismiss':'Dismissed', 'feedback.history.reopen':'Reopened',
       'feedback.actor.agent':'Agent', 'feedback.actor.user':'User', 'feedback.actor.card':'Card save', 'feedback.actor.system':'System', 'feedback.days':'d', 'feedback.fromCardfix':'Resolving card fix', 'feedback.hint.cardfix':'Saving the card will automatically resolve this feedback.',
+      'feedback.agent.title':'Let an agent handle it', 'feedback.agent.lead':'Send this in any session:',
+      'feedback.agent.chooseLead':'This is the combined open view and does not show a specific task prompt.',
+      'feedback.agent.chooseText':'Open a type tab first: Triage, Card fixes, dsh-heipm issues, or Other plugin issues. Each tab has its own prompt and copy button.',
+      'feedback.agent.pit':'Please handle the open Triage (pit) feedback in the procedures feedback center. Start with proc_feedback_list({projectPath:"all", kind:"pit"}); use each item\'s sessionId / turn / step to check the original session, and for old items without session fields locate the session by source project and createdAt. Triage each item: if it recurs, cost a lot, or is a reusable correct flow, create or update the formal card with proc_card and archive the feedback with feedbackSeqs in the same save; otherwise keep it open and explain why. Report the result when done.',
+      'feedback.agent.cardfix':'Please handle the open Card fixes (cardfix) in the procedures feedback center. Start with proc_feedback_list({projectPath:"all", kind:"cardfix"}); use each item\'s sessionId / turn / step to check the original session, and for old items without session fields locate the session by source project and createdAt. Confirm the card defect, revise the matching card with proc_card, archive the feedback with feedbackSeqs in the same save, and report the result when done.',
+      'feedback.agent.toolbugHeipm':'Please handle the open dsh-heipm issues (toolbug) in the procedures feedback center. Start with proc_feedback_list({projectPath:"all", kind:"toolbug", plugin:"dsh-heipm"}); use each item\'s sessionId / turn / step to check the original session, and for old items without session fields locate the session by source project and createdAt. Reproduce the issue, then locate the root cause in the local dsh-heipm plugin source workspace and fix it with regression tests. After confirming the fix, mark those toolbugs resolved in the feedback center with a resolution note (toolbug cannot be archived with feedbackSeqs). If you cannot reproduce or fix one, keep it open and explain why. Report the result when done.',
+      'feedback.agent.toolbugOther':'Please handle the open Other plugin issues (toolbug) in the procedures feedback center. Start with proc_feedback_list({projectPath:"all", kind:"toolbug", plugin:"other"}); use each item\'s sessionId / turn / step to check the original session, and for old items without session fields locate the session by source project and createdAt. The recorded tool identifies the failing plugin tool: confirm the plugin from the original error and locate its source or installed files; no dedicated workspace is required. If it can be handled, fix it with regression tests; otherwise report the root cause, suggested fix, and what the user needs to provide. Do not guess or modify unknown code. After confirming a fix, mark the toolbug resolved in the feedback center with a resolution note (toolbug cannot be archived with feedbackSeqs). Report the result when done.',
+      'feedback.agent.scopeLead':'Only handle these {count} item(s) matching the current filters.',
+      'feedback.agent.scopeFilters':'Filters: {filters}.',
+      'feedback.agent.scopeSeqs':'Feedback seqs: {seqs}.',
+      'feedback.agent.copy':'Copy message', 'feedback.agent.copied':'Copied',
     })
     Object.assign(ZH, {
       'views.cards':'知识卡', 'views.feedback':'反馈中心',
-      'feedback.queue.active':'待处理', 'feedback.queue.pit':'待整理', 'feedback.queue.cardfix':'卡片待修', 'feedback.queue.toolbug':'工具问题', 'feedback.queue.archived':'已归档',
+      'feedback.queue.active':'待处理', 'feedback.queue.pit':'待整理', 'feedback.queue.cardfix':'卡片待修', 'feedback.queue.toolbugHeipm':'dsh-heipm 问题', 'feedback.queue.toolbugOther':'其他插件问题', 'feedback.queue.archived':'已归档',
       'feedback.search.placeholder':'搜索反馈、卡片、项目…',
       'feedback.filter.project':'项目', 'feedback.filter.allProjects':'全部项目', 'feedback.filter.status':'状态', 'feedback.filter.allStatuses':'全部状态',
       'feedback.filter.time':'创建时间', 'feedback.filter.anyTime':'不限时间', 'feedback.filter.days7':'近 7 天', 'feedback.filter.days30':'近 30 天', 'feedback.filter.days90':'近 90 天',
@@ -531,14 +558,25 @@ window.__ModuleLoader__.load({
       'feedback.empty.title':'还没有反馈', 'feedback.empty.body':'agent 记录的新坑、卡片待修与工具问题会出现在这里。',
       'feedback.nomatch.title':'没有符合条件的反馈', 'feedback.nomatch.body':'换一个队列，或减少一些筛选条件。',
       'feedback.col.type':'类型', 'feedback.col.summary':'摘要', 'feedback.col.related':'关联对象', 'feedback.col.project':'来源项目', 'feedback.col.status':'状态', 'feedback.col.created':'创建时间', 'feedback.col.action':'操作', 'feedback.view':'查看',
-      'feedback.kind.pit':'待整理', 'feedback.kind.cardfix':'卡片待修', 'feedback.kind.toolbug':'工具问题',
+      'feedback.kind.pit':'待整理', 'feedback.kind.cardfix':'卡片待修', 'feedback.kind.toolbug':'工具问题', 'feedback.kind.toolbugHeipm':'dsh-heipm 工具问题', 'feedback.kind.toolbugOther':'其他插件问题',
       'feedback.status.open':'待处理', 'feedback.status.in_progress':'处理中', 'feedback.status.resolved':'已解决', 'feedback.status.dismissed':'已忽略',
       'feedback.related.none':'—', 'feedback.related.cardMissing':'卡片已删除', 'feedback.related.toolGeneric':'插件工具',
-      'feedback.detail.title':'反馈详情', 'feedback.detail.id':'反馈', 'feedback.detail.project':'来源项目', 'feedback.detail.created':'创建时间', 'feedback.detail.updated':'更新时间', 'feedback.detail.resolvedAt':'关闭时间', 'feedback.detail.card':'关联卡片', 'feedback.detail.tool':'关联工具', 'feedback.detail.resolution':'处理结果', 'feedback.detail.history':'处理记录', 'feedback.detail.note':'处理结果 / 忽略原因',
+      'feedback.detail.title':'反馈详情', 'feedback.detail.id':'反馈', 'feedback.detail.project':'来源项目', 'feedback.detail.session':'会话 session_id', 'feedback.detail.step':'会话步骤', 'feedback.detail.notRecorded':'未记录', 'feedback.detail.created':'创建时间', 'feedback.detail.updated':'更新时间', 'feedback.detail.resolvedAt':'关闭时间', 'feedback.detail.card':'关联卡片', 'feedback.detail.tool':'关联工具', 'feedback.detail.resolution':'处理结果', 'feedback.detail.history':'处理记录', 'feedback.detail.note':'处理结果 / 忽略原因',
       'feedback.detail.placeholder':'填写修复说明、版本，或忽略原因…', 'feedback.detail.noteHint':'标记已解决或忽略时必填。', 'feedback.detail.requiredResolve':'请先填写处理说明，再标记已解决。', 'feedback.detail.requiredDismiss':'请先填写忽略原因。', 'feedback.detail.close':'关闭详情',
       'feedback.action.start':'开始处理', 'feedback.action.resolve':'标记已解决', 'feedback.action.dismiss':'忽略', 'feedback.action.reopen':'重新打开', 'feedback.action.fixCard':'去修卡', 'feedback.action.working':'处理中…', 'feedback.action.openCardFailed':'无法打开目标卡片，它可能已被删除。',
       'feedback.history.created':'反馈已记录', 'feedback.history.start':'开始处理', 'feedback.history.resolve':'已解决', 'feedback.history.dismiss':'已忽略', 'feedback.history.reopen':'重新打开',
       'feedback.actor.agent':'agent', 'feedback.actor.user':'用户', 'feedback.actor.card':'保存卡片', 'feedback.actor.system':'系统', 'feedback.days':'天', 'feedback.fromCardfix':'来自待修反馈', 'feedback.hint.cardfix':'保存这张卡片后，这条待修反馈会自动归档。',
+      'feedback.agent.title':'让 agent 自行处理', 'feedback.agent.lead':'在任意会话中对 agent 发送：',
+      'feedback.agent.chooseLead':'这里是全部待处理的汇总视图，不显示具体处理提示词。',
+      'feedback.agent.chooseText':'请先切换到具体类型子页：待整理、卡片待修、dsh-heipm 问题、其他插件问题。每个类型子页都有各自的提示词和复制按钮。',
+      'feedback.agent.pit':'请帮我处理经验流程反馈中心里【待整理（pit）】的未办结反馈。先用 proc_feedback_list({projectPath:"all", kind:"pit"}) 盘点；按每条反馈的 sessionId / turn / step 回到原会话核对，旧反馈缺会话字段时按来源项目 + 创建时间查会话日志。逐条判断是否够格入卡：复发、代价大或可复用流程，用 proc_card 新建或补充正式卡，并在保存时用 feedbackSeqs 归档；不够格的保留并说明原因。处理完汇报结果。',
+      'feedback.agent.cardfix':'请帮我处理经验流程反馈中心里【卡片待修（cardfix）】的未办结反馈。先用 proc_feedback_list({projectPath:"all", kind:"cardfix"}) 盘点；按每条反馈的 sessionId / turn / step 回到原会话核对，旧反馈缺会话字段时按来源项目 + 创建时间查会话日志。确认卡片缺陷后修订对应卡片，保存时用 feedbackSeqs 归档；处理完汇报结果。',
+      'feedback.agent.toolbugHeipm':'请帮我处理经验流程反馈中心里【工具问题 · dsh-heipm】的未办结反馈。先用 proc_feedback_list({projectPath:"all", kind:"toolbug", plugin:"dsh-heipm"}) 盘点；按每条反馈的 sessionId / turn / step 回到原会话核对并复现，旧反馈缺会话字段时按来源项目 + 创建时间查会话日志。到本地 dsh-heipm 插件工作区定位根因并修复源码，补回归测试并跑通相关测试。确认修复后，在反馈中心把这些 toolbug 标记为已解决并写明修复说明（toolbug 不能通过 feedbackSeqs 归档）。处理完汇报结果；无法复现或不能修复的保留待处理并说明原因。',
+      'feedback.agent.toolbugOther':'请帮我处理经验流程反馈中心里【工具问题 · 其他插件】的未办结反馈。先用 proc_feedback_list({projectPath:"all", kind:"toolbug", plugin:"other"}) 盘点；按每条反馈的 sessionId / turn / step 回到原会话核对，旧反馈缺会话字段时按来源项目 + 创建时间查会话日志。记录里的 tool 指出出错插件工具：结合原会话报错确认归属，定位该插件源码或已安装位置，不要求专门的工作区。能处理就修复并补回归测试；不能处理就给出根因、修复建议和需要用户提供的信息，不要凭猜测修改。确认修复后，在反馈中心把这些 toolbug 标记为已解决并写明修复说明（toolbug 不能通过 feedbackSeqs 归档）。处理完汇报结果。',
+      'feedback.agent.scopeLead':'本次只处理当前筛选出的 {count} 条反馈。',
+      'feedback.agent.scopeFilters':'筛选条件：{filters}。',
+      'feedback.agent.scopeSeqs':'对应反馈 seq：{seqs}。',
+      'feedback.agent.copy':'复制这段话', 'feedback.agent.copied':'已复制',
     })
 
     const reasons = {
@@ -563,6 +601,20 @@ window.__ModuleLoader__.load({
       const { Badge, api, ResizeHandle, formatBytes, loadStoredWidth, saveStoredWidth, previewSpec, locale, registerLocale } = deps
       registerLocale(locale.register(NS, { en: EN, zh: ZH }))
       const t = locale.bind(NS)
+
+      const typeGroups = { 流程:'执行', 操作:'执行', 排障:'保障', 验证:'保障', 约束:'指导', 说明:'指导' }
+      const typeLabels = { 流程:'workflow', 操作:'operation', 排障:'trouble', 验证:'verify', 约束:'policy', 说明:'reference', 执行:'execute', 保障:'ensure', 指导:'guide' }
+      const types = Object.keys(typeGroups)
+      const groupsForTypes = [...new Set(Object.values(typeGroups))]
+      const typeName = value => t('type.' + (typeLabels[value] || 'none'))
+      const typeOption = value => h('option', { key:value, value }, typeName(value))
+      const primary = item => types.includes(item.primaryType) ? item.primaryType : ''
+      const groupOf = item => typeGroups[primary(item)] || ''
+      const typeCaption = (value, group = typeGroups[value]) => group ? typeName(group) + ' · ' + typeName(value) : t('type.none')
+      function typeTag(item) {
+        const caption = typeCaption(primary(item), groupOf(item))
+        return h('span', {className:'pm-proc-tag pm-proc-type', title:caption}, caption)
+      }
 
       function scopeTag(a) {
         const label = t(a.status !== 'declared' && a.scope !== 'unknown' ? 'scope.review' : 'scope.' + a.scope)
@@ -803,27 +855,13 @@ window.__ModuleLoader__.load({
       } catch {}
     }
 
-    function splitProcedureSlug(slug) {
-      const text = String(slug || '')
-      const match = /^([^-－]+)[-－](.+)$/.exec(text)
-      if (!match) return { group: '', label: text }
-      const group = match[1].trim()
-      if (!group) return { group: '', label: text }
-      return { group, label: match[2].trim() || text }
-    }
-
     function groupProcedures(items) {
-      const groups = new Map()
+      const groups = new Map([...groupsForTypes, ''].map(group => [group, { group, procedures: [] }]))
       for (const item of items) {
-        const { group, label } = splitProcedureSlug(item.slug || item.name)
-        if (!groups.has(group)) groups.set(group, { group, procedures: [] })
-        groups.get(group).procedures.push({ item, label })
+        const group = groupOf(item)
+        groups.get(group).procedures.push({ item, label: item.slug || item.name })
       }
-      return [...groups.values()].sort((a, b) => {
-        if (!a.group) return b.group ? 1 : 0
-        if (!b.group) return -1
-        return a.group.localeCompare(b.group)
-      })
+      return [...groups.values()].filter(row => row.procedures.length)
     }
 
     function formatFeedbackTime(value) {
@@ -832,6 +870,14 @@ window.__ModuleLoader__.load({
       if (Number.isNaN(date.getTime())) return String(value).slice(0, 16)
       const pad = n => String(n).padStart(2, '0')
       return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+    }
+
+    function formatFeedbackStep(item, t) {
+      const parts = []
+      if (item.turn != null) parts.push('turn ' + item.turn)
+      if (item.step != null) parts.push('step ' + item.step)
+      if (item.sessionSeq != null) parts.push('seq ' + item.sessionSeq)
+      return parts.length ? parts.join(' / ') : t('feedback.detail.notRecorded')
     }
 
     function feedbackAgeDays(value) {
@@ -843,6 +889,30 @@ window.__ModuleLoader__.load({
     function feedbackProjectName(value) {
       const parts = String(value || '').split(/[\\/]/).filter(Boolean)
       return parts.length ? parts[parts.length - 1] : String(value || '—')
+    }
+
+    function feedbackToolbugPlugin(item) {
+      if (!item || item.kind !== 'toolbug') return ''
+      if (item.plugin === 'dsh-heipm' || item.plugin === 'other') return item.plugin
+      const tool = String(item.tool || '').trim()
+      return /^(proc_|quest_)/.test(tool) || tool === 'dsh-heipm' ? 'dsh-heipm' : 'other'
+    }
+
+    function feedbackKindLabel(item, t) {
+      if (item && item.kind === 'toolbug') return t(feedbackToolbugPlugin(item) === 'dsh-heipm' ? 'feedback.kind.toolbugHeipm' : 'feedback.kind.toolbugOther')
+      return t('feedback.kind.' + (item ? item.kind : ''))
+    }
+
+    function fillFeedbackTemplate(template, values) {
+      const text = String(template || '')
+      let filled = false
+      const out = text.replace(/\{(\w+)\}/g, (match, key) => {
+        if (values[key] == null) return match
+        filled = true
+        return String(values[key])
+      })
+      // 缺翻译（只剩 key）时也保留参数，界面和测试都能看出当前筛选范围。
+      return filled ? out : text + (Object.keys(values).length ? ' ' + Object.values(values).join(' ') : '')
     }
 
     function FeedbackCenter({ t, onCounts, onOpenCard, refreshToken }) {
@@ -860,6 +930,7 @@ window.__ModuleLoader__.load({
       const [note, setNote] = useState('')
       const [busyId, setBusyId] = useState(null)
       const [actionError, setActionError] = useState('')
+      const [agentCopied, setAgentCopied] = useState(false)
 
       const isActive = item => item.status !== 'resolved' && item.status !== 'dismissed'
       const counts = useMemo(() => {
@@ -868,7 +939,8 @@ window.__ModuleLoader__.load({
           active: active.length,
           pit: active.filter(item => item.kind === 'pit').length,
           cardfix: active.filter(item => item.kind === 'cardfix').length,
-          toolbug: active.filter(item => item.kind === 'toolbug').length,
+          toolbugHeipm: active.filter(item => item.kind === 'toolbug' && feedbackToolbugPlugin(item) === 'dsh-heipm').length,
+          toolbugOther: active.filter(item => item.kind === 'toolbug' && feedbackToolbugPlugin(item) === 'other').length,
           archived: items.filter(item => !isActive(item)).length,
         }
       }, [items])
@@ -911,7 +983,8 @@ window.__ModuleLoader__.load({
           else if (!active) return false
           if (queue === 'pit' && item.kind !== 'pit') return false
           if (queue === 'cardfix' && item.kind !== 'cardfix') return false
-          if (queue === 'toolbug' && item.kind !== 'toolbug') return false
+          if (queue === 'toolbug-heipm' && !(item.kind === 'toolbug' && feedbackToolbugPlugin(item) === 'dsh-heipm')) return false
+          if (queue === 'toolbug-other' && !(item.kind === 'toolbug' && feedbackToolbugPlugin(item) === 'other')) return false
           if (status !== 'all' && item.status !== status) return false
           if (project !== 'all' && item.project !== project) return false
           if (days) {
@@ -919,7 +992,7 @@ window.__ModuleLoader__.load({
             if (!Number.isFinite(created) || now - created > days * 86400000) return false
           }
           if (term) {
-            const haystack = [item.note, item.text, item.cardName, item.tool, item.project, item.resolution, t('feedback.kind.' + item.kind), t('feedback.status.' + item.status)].join(' ').toLowerCase()
+            const haystack = [item.note, item.text, item.cardName, item.tool, item.project, item.sessionId, item.callId, item.turn, item.step, item.sessionSeq, item.resolution, item.kind === 'toolbug' ? feedbackKindLabel(item, t) : '', t('feedback.kind.' + item.kind), t('feedback.status.' + item.status)].join(' ').toLowerCase()
             if (!haystack.includes(term)) return false
           }
           return true
@@ -936,9 +1009,35 @@ window.__ModuleLoader__.load({
         ['active', 'feedback.queue.active', counts.active],
         ['pit', 'feedback.queue.pit', counts.pit],
         ['cardfix', 'feedback.queue.cardfix', counts.cardfix],
-        ['toolbug', 'feedback.queue.toolbug', counts.toolbug],
+        ['toolbug-heipm', 'feedback.queue.toolbugHeipm', counts.toolbugHeipm],
+        ['toolbug-other', 'feedback.queue.toolbugOther', counts.toolbugOther],
         ['archived', 'feedback.queue.archived', counts.archived],
       ]
+
+      const promptKeys = {
+        pit: 'feedback.agent.pit',
+        cardfix: 'feedback.agent.cardfix',
+        'toolbug-heipm': 'feedback.agent.toolbugHeipm',
+        'toolbug-other': 'feedback.agent.toolbugOther',
+      }
+      const agentPrompt = (() => {
+        const key = promptKeys[queue]
+        if (!key || !filtered.length || !counts.active) return ''
+        const filters = []
+        if (project !== 'all') filters.push('projectPath=' + JSON.stringify(project))
+        if (status !== 'all') filters.push('status=' + status)
+        if (range !== 'all') filters.push('createdWithinDays=' + range)
+        if (query.trim()) filters.push('search=' + JSON.stringify(query.trim()))
+        const seqs = filtered.map(item => item.seq).filter(seq => seq != null).sort((a, b) => a - b).join(', ')
+        let scope = fillFeedbackTemplate(t('feedback.agent.scopeLead'), { count: filtered.length })
+        if (filters.length) scope += ' ' + fillFeedbackTemplate(t('feedback.agent.scopeFilters'), { filters: filters.join(', ') })
+        if (seqs) scope += ' ' + fillFeedbackTemplate(t('feedback.agent.scopeSeqs'), { seqs })
+        return t(key) + '\n' + scope
+      })()
+
+      useEffect(() => {
+        setAgentCopied(false)
+      }, [agentPrompt])
 
       function chooseQueue(next) {
         setQueue(next)
@@ -949,6 +1048,31 @@ window.__ModuleLoader__.load({
         setSelectedId(id)
         setNote('')
         setActionError('')
+      }
+
+      async function copyAgentPrompt() {
+        const text = agentPrompt
+        if (!text) return
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text)
+            setAgentCopied(true)
+            return
+          }
+        } catch {}
+        try {
+          if (typeof document === 'undefined') return
+          const area = document.createElement('textarea')
+          area.value = text
+          area.setAttribute('readonly', '')
+          area.style.position = 'fixed'
+          area.style.opacity = '0'
+          document.body.appendChild(area)
+          area.select()
+          document.execCommand('copy')
+          document.body.removeChild(area)
+          setAgentCopied(true)
+        } catch {}
       }
 
       function clearFilters() {
@@ -1033,7 +1157,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'pm-fb-detail-head' },
             h('div', { className: 'pm-fb-detail-heading' },
               h('div', { className: 'pm-fb-detail-kicker' },
-                h('span', { className: 'pm-fb-kind ' + selected.kind }, t('feedback.kind.' + selected.kind)),
+                h('span', { className: 'pm-fb-kind ' + selected.kind }, feedbackKindLabel(selected, t)),
                 h('span', { className: 'pm-fb-status ' + selected.status }, t('feedback.status.' + selected.status)),
                 h('span', null, t('feedback.detail.id') + (selected.seq != null ? ' #' + selected.seq : ''))
               ),
@@ -1044,6 +1168,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'pm-fb-detail-body' },
             h('dl', { className: 'pm-fb-meta' },
               h('dt', null, t('feedback.detail.project')), h('dd', null, selected.project || t('feedback.related.none')),
+              h('dt', null, t('feedback.detail.session')), h('dd', null, selected.sessionId || t('feedback.detail.notRecorded')),
+              h('dt', null, t('feedback.detail.step')), h('dd', { title: selected.callId || undefined }, formatFeedbackStep(selected, t)),
               h('dt', null, relatedLabel), h('dd', null, relatedValue),
               h('dt', null, t('feedback.detail.created')), h('dd', null, formatFeedbackTime(selected.createdAt)),
               h('dt', null, t('feedback.detail.updated')), h('dd', null, formatFeedbackTime(selected.updatedAt)),
@@ -1068,10 +1194,28 @@ window.__ModuleLoader__.load({
         )
       })() : null
 
+      const agentBox = queue === 'archived' || !counts.active ? null : queue === 'active'
+        ? h('div', { className: 'pm-fb-agent', role: 'note' },
+          h('div', { className: 'pm-fb-agent-copy' },
+            h('div', { className: 'pm-fb-agent-title' }, t('feedback.agent.title')),
+            h('p', { className: 'pm-fb-agent-lead' }, t('feedback.agent.chooseLead')),
+            h('div', { className: 'pm-fb-agent-quote' }, t('feedback.agent.chooseText'))
+          )
+        )
+        : agentPrompt ? h('div', { className: 'pm-fb-agent', role: 'note' },
+          h('div', { className: 'pm-fb-agent-copy' },
+            h('div', { className: 'pm-fb-agent-title' }, t('feedback.agent.title')),
+            h('p', { className: 'pm-fb-agent-lead' }, t('feedback.agent.lead')),
+            h('div', { className: 'pm-fb-agent-quote' }, agentPrompt)
+          ),
+          h('button', { type: 'button', className: 'pm-btn sm', onClick: copyAgentPrompt }, agentCopied ? t('feedback.agent.copied') : t('feedback.agent.copy'))
+        ) : null
+
       return h('div', { className: 'pm-proc-feedback' },
         h('div', { className: 'pm-fb-queues', role: 'tablist' }, queueDefs.map(([key, label, count]) => h('button', {
           key, type: 'button', role: 'tab', 'aria-selected': queue === key ? 'true' : 'false', className: 'pm-fb-queue', onClick: () => chooseQueue(key),
         }, t(label), h('span', { className: 'pm-fb-queue-count' }, String(count))))),
+        agentBox,
         h('div', { className: 'pm-fb-toolbar' },
           h('input', { className: 'pm-proc-field pm-fb-search', type: 'search', 'aria-label': t('feedback.search.placeholder'), placeholder: t('feedback.search.placeholder'), value: query, onChange: e => setQuery(e.target.value) }),
           h('select', { className: 'pm-proc-field pm-fb-select', 'aria-label': t('feedback.filter.project'), value: project, onChange: e => setProject(e.target.value) },
@@ -1124,7 +1268,7 @@ window.__ModuleLoader__.load({
                         onClick: () => chooseFeedback(item.id),
                         onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseFeedback(item.id) } },
                       },
-                        h('td', null, h('span', { className: 'pm-fb-kind ' + item.kind }, t('feedback.kind.' + item.kind))),
+                        h('td', null, h('span', { className: 'pm-fb-kind ' + item.kind }, feedbackKindLabel(item, t))),
                         h('td', null, h('div', { className: 'pm-fb-summary', title: item.note }, item.note), h('div', { className: 'pm-fb-id' }, item.seq != null ? '#' + item.seq : '—')),
                         h('td', null, h('span', { className: 'pm-fb-related' }, related)),
                         h('td', null, h('span', { className: 'pm-fb-project', title: item.project }, feedbackProjectName(item.project))),
@@ -1157,6 +1301,8 @@ window.__ModuleLoader__.load({
       const legacyPaths = new Set((Array.isArray(procedures.legacy) ? procedures.legacy : []).map(entry => entry.path))
       const visible = legacyPaths.size ? items.filter(item => !legacyPaths.has(item.path)) : items
       const [query,setQuery] = useState('')
+      const [typeFilter,setTypeFilter] = useState('*')
+      const [groupFilter,setGroupFilter] = useState('')
       const [viewItem,setViewItem] = useState(null)
       const [draft,setDraft] = useState(null)
       const [draftBaseline,setDraftBaseline] = useState('')
@@ -1173,7 +1319,9 @@ window.__ModuleLoader__.load({
       const confirmRef = useRef(null)
       const openerRef = useRef(null)
       const term = procedures.global ? query.trim().toLowerCase() : ''
+      const filtering = term || typeFilter !== '*' || groupFilter
       const list = visible.filter(item => (item.role === 'card' || (!item.role && item.kind === 'card')) &&
+        (typeFilter === '*' || primary(item) === typeFilter) && (!groupFilter || groupOf(item) === groupFilter) &&
         (!term || (item.slug + ' ' + (item.content || '')).toLowerCase().includes(term)))
       const groups = groupProcedures(list)
       const collapsedSet = new Set(collapsed)
@@ -1356,6 +1504,8 @@ window.__ModuleLoader__.load({
           setChipText({})
           setPending(null)
           setQuery('')
+          setTypeFilter('*')
+          setGroupFilter('')
           setFeedbackRefresh(value => value + 1)
           if (onReload) await onReload()
           restoreFocus()
@@ -1428,6 +1578,7 @@ window.__ModuleLoader__.load({
 
       function form() {
         const f = draft.fields
+        const selected = f.meta?.主类型 || ''
         const steps = f.steps || []
         const anti = f.antipatterns || []
         return h('div',{className:'pm-proc-editor'},
@@ -1444,6 +1595,16 @@ window.__ModuleLoader__.load({
               h('div',{className:'pm-form-label'},t('form.summary')),
               h('input',{className:'pm-proc-field',value:f.summary||'',disabled:saving,
                 onChange:e=>setFields({summary:e.target.value})})),
+            h('label',{className:'pm-form-block'},
+              h('span',{className:'pm-form-label'},t('type.label')),
+              h('select',{className:'pm-proc-field','aria-label':t('type.label'),value:selected,disabled:saving,
+                onChange:e=>{
+                  const meta = {...f.meta}
+                  // Missing keys preserve old metadata on save; null explicitly clears it.
+                  meta.主类型 = e.target.value || null
+                  setFields({meta})
+                }}, ['', ...types].map(typeOption)),
+              h('span',{className:'pm-proc-conditions','aria-live':'polite'},t('type.preview') + ': ' + typeCaption(selected))),
             chipBlock('triggers', t('form.triggers')),
             chipBlock('anchors', t('form.anchors')),
             h('div',{className:'pm-form-block'},
@@ -1508,6 +1669,7 @@ window.__ModuleLoader__.load({
           ? h('div',{className:'pm-card-scroll'}, structured ? form() : rawEditor())
           : h('div',{className:'pm-card-scroll'},
               h('div',{className:'pm-card-reader'},
+                typeTag(viewItem),
                 viewItem.applicability ? h('div',{className:'pm-card-scope'}, scopeDetails(viewItem.applicability)) : null,
                 viewItem.tooLarge
                   ? h('div',{className:'pm-preview-empty'}, t('procedures.preview.tooLarge'))
@@ -1547,8 +1709,15 @@ window.__ModuleLoader__.load({
         ) : null,
         h('div', { className: 'pm-proc-card-view', hidden: tab !== 'cards' },
         procedures.global ? h('div',{className:'pm-proc-bar'},
-          h('strong',null,t('global.scope'),h('span',{className:'pm-proc-count'},term ? list.length + ' / ' + items.length : items.length)),
+          h('strong',null,t('global.scope'),h('span',{className:'pm-proc-count'},filtering ? list.length + ' / ' + items.length : items.length)),
           h('input',{className:'pm-proc-field',type:'search','aria-label':t('global.search'),placeholder:t('global.search'),value:query,disabled:modalOpen,onChange:e=>setQuery(e.target.value)}),
+          h('select',{className:'pm-proc-field','aria-label':t('type.groups'),value:groupFilter,disabled:modalOpen,
+            onChange:e=>{setGroupFilter(e.target.value);setTypeFilter('*')}},
+            h('option',{value:''},t('type.groups')),groupsForTypes.map(typeOption)),
+          h('select',{className:'pm-proc-field','aria-label':t('type.all'),value:typeFilter,disabled:modalOpen,
+            onChange:e=>setTypeFilter(e.target.value)},
+            h('option',{value:'*'},t('type.all')),
+            ['', ...types].filter(value=>!groupFilter || typeGroups[value]===groupFilter).map(typeOption)),
           h('div',{className:'pm-proc-actions'},
             project.path ? h('button',{className:'pm-btn',disabled:saving || modalOpen,onClick:()=>migration(true)},t('global.import')) : null,
             project.path ? h('button',{className:'pm-btn',disabled:saving || modalOpen,'aria-expanded':!!pending,onClick:()=>pending ? setPending(null) : migration(false)},t('global.review'),pending ? ' (' + pending.length + ')' : '') : null,
@@ -1563,7 +1732,7 @@ window.__ModuleLoader__.load({
           list.length
             ? h('div', { className: 'pm-proc-groups' }, groups.map(group => {
                 const open = !collapsedSet.has(group.group)
-                const name = group.group || t('procedures.group.other')
+                const name = group.group ? typeName(group.group) : t('procedures.group.other')
                 return h('div', { key: group.group || '__other__', className: 'pm-proc-group' },
                   h('button', {
                     type: 'button',
@@ -1582,6 +1751,7 @@ window.__ModuleLoader__.load({
                         title: item.displayPath,
                       },
                         h('span', { className: 'pm-proc-row-title' }, label || item.slug),
+                        typeTag(item),
                         item.applicability ? h('span',{className:'pm-proc-tag',title:scopeTag(item.applicability)},scopeTag(item.applicability)) : null,
                         h('span', { className: 'pm-proc-row-size' }, formatBytes(item.size || 0)),
                         h('button', {

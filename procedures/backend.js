@@ -1,4 +1,4 @@
-import { applicabilitySummary, eventHealth } from './tools.js'
+import { cardSummary, eventHealth } from './tools.js'
 import { defaultFile, deleteCard, insertVersion, lookupCard, sharedCards, transaction } from './store.js'
 import { createNotes } from './notes.js'
 import { createEditor } from './editor.js'
@@ -91,6 +91,37 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
       return finish({card,result,health:health(row.id,card),baseline,actual,delta,baselineUpdated,stepsReason})
     })
   }
+  // Batch skip for reads that only maintained/deduped cards; one receipt covers the whole call.
+  function reportSkip({ project, readSeqs, reason }, exec) {
+    return transaction(db, () => {
+      const receipt = exec?.agent?.id && exec.callId ? [project,String(exec.agent.id),String(exec.callId)] : null
+      const replay = receipt && db.prepare('SELECT reply FROM report_receipt WHERE project=? AND session=? AND call=?').get(...receipt)
+      if (replay) return JSON.parse(replay.reply)
+      const rows = ledger.pending(project, exec, 'session')
+      const skipped = []
+      const seen = new Set()
+      for (const raw of readSeqs) {
+        const seq = Number(raw)
+        if (!Number.isSafeInteger(seq)) throw new Error('readSeqs 需要整数数组')
+        if (seen.has(seq)) continue
+        seen.add(seq)
+        const origin = rows.find(row => row.readSeq === seq)
+        if (!origin) throw new Error('阅读记录不存在或已处理（readSeq ' + seq + '），请重查 pending')
+        if (origin.source !== 'read') throw new Error('skip 前先用 proc_card read 核对正文，再传最新 readSeq（readSeq ' + seq + '）')
+        const itemExec = exec?.callId
+          ? { ...exec, callId: String(exec.callId) + ':skip:' + seq }
+          : exec
+        if (!ledger.event(project, itemExec, 'skip', { ...origin, outcome: 'skip', reason }, origin.unit)) {
+          throw new Error('未写入，请重查 pending（readSeq ' + seq + '）')
+        }
+        acceptance.supplement(origin)
+        skipped.push({ card: origin.card, readSeq: seq })
+      }
+      const reply = { ok: true, result: 'skip', skipped, total: skipped.length }
+      if (receipt) db.prepare('INSERT INTO report_receipt VALUES(?,?,?,?)').run(...receipt, JSON.stringify(reply))
+      return reply
+    })
+  }
   const notes = createNotes(db,directory)
   const sync = createSync(db)
   const retrieve = createRetrieval(db,ledger)
@@ -113,7 +144,7 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
     const items = sharedCards(db).map(({id,rev,name,body})=>({
       id,version:rev,slug:name,name:name+'.md',path:`procedures:${id}`,displayPath:`SQLite · v${rev}`,
       role:'card',kind:'card',root:'global',size:Buffer.byteLength(body),exists:true,
-      applicability:applicabilitySummary(body),
+      ...cardSummary(body),
       content:body,tooLarge:false,error:null,
     }))
     return {global:true,items,roots:['global'],dir:'global',dirDisplay:'SQLite',templates:[],missing:[],legacy:[]}
@@ -177,7 +208,7 @@ export function createBackend(db, directory = join(dirname(defaultFile()),'snaps
     sync: { exportCards: (dir) => sync.exportCards(dir, sharedCards(db)), changes: sync.changes, apply: sync.applyChanges },
     lookup:name=>lookupCard(db,name),
     stamps:()=>db.prepare('SELECT id,rev FROM cards WHERE deleted=0 ORDER BY id').all().map(r=>r.id+':'+r.rev),
-    cards:()=>sharedCards(db), health, report,
+    cards:()=>sharedCards(db), health, report, reportSkip,
     script:()=>({file:'',path:'',exists:false,hint:'全局卡不自动关联项目脚本，请先核对来源。'}),
   }
 }

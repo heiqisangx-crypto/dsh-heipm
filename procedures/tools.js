@@ -3,18 +3,23 @@ import os from 'node:os'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { parseCardMarkdown } from './model.js'
+import { cardType, parseCardMarkdown } from './model.js'
 import { deriveApplicability } from './applicability.js'
 import { eligibility } from './eligibility.js'
 import { projectProfile } from './profile.js'
 
 // Shared by search results and inventory. Never copy free-form instructions into labels.
-export function applicabilitySummary(body) {
-  const a = deriveApplicability(parseCardMarkdown(body).meta, body)
+export function cardSummary(body) {
+  const { meta } = parseCardMarkdown(body)
+  return { ...cardType(meta), applicability: applicabilitySummary(body, meta) }
+}
+
+export function applicabilitySummary(body, meta = parseCardMarkdown(body).meta) {
+  const a = deriveApplicability(meta, body)
   const reasons = [...new Set(a.reasons)]
   const result = { scope:a.scope, status:a.status }
   const include = (key, values) => {
-    const safe = values.filter(v => /^[\w.+-]{1,48}(?:[:@][\w.+-]{1,48})?$/.test(v)).slice(0, 5)
+    const safe = values.filter(v => /^[\p{L}\p{N}_][\p{L}\p{N}_.+ -]{0,47}(?:[:@][\p{L}\p{N}_.+ -]{1,48})?$/u.test(v)).slice(0, 5)
     if (safe.length !== values.length) reasons.push('部分条件未展示')
     if (safe.length) result[key] = safe
   }
@@ -210,6 +215,23 @@ export async function registerCommands(commands, ctx, backend) {
   return registered
 }
 
+/** 任务完成自审后的固定询问：只返回话术，不改卡、不自动发送。 */
+export function registerTidyPromptTool(ctx) {
+  if (!ctx?.tools || typeof ctx.tools.register !== 'function') return null
+  const text = '需要我帮你整理这次任务相关的知识卡吗？如果要，回复「要，帮我整理这次任务的知识卡」；需要先看改动方案也可以直接说。'
+  let off = null
+  try {
+    off = ctx.tools.register({
+      name: 'proc_tidy_hint',
+      description: '真实任务已完成或交付后，自审发现值得整理但尚未收口的知识时调用。只返回一段固定询问，不修改卡片、不自动发送；把 question 原文放到最终答复末尾，请用户决定是否整理。',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      output: { schema: { type: 'object' }, render: (_, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+      async execute() { return { question: text, reply: '要，帮我整理这次任务的知识卡', sent: false, changed: [] } },
+    })
+  } catch { return null }
+  return typeof off === 'function' ? off : null
+}
+
 // ---- 流程卡结果上报（proc_report） ----
 // 卡跑得通还是跑不通都要留痕；连续跑不通就标「疑似失效」，别让下个 agent 照抄坏卡。
 
@@ -270,6 +292,36 @@ export function reportDir(ctx, exec, explicit) {
   return process.cwd()
 }
 
+// Capture where this ticket came from so another agent can reopen the exact session step.
+export async function captureFeedbackOrigin(exec) {
+  const sessionId = exec?.agent?.id ? String(exec.agent.id) : ''
+  const origin = { sessionId, sessionSeq: null, turn: null, step: null, callId: exec?.callId ? String(exec.callId) : '' }
+  const session = exec?.agent?.session
+  if (!session) return origin
+  try {
+    let events = []
+    if (typeof session.readEvents === 'function' && Number.isInteger(session.seq)) {
+      const end = session.seq
+      events = await session.readEvents(Math.max(0, end - 64), end)
+    } else if (typeof session.snapshotEvents === 'function') {
+      events = session.snapshotEvents().slice(-64)
+    }
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]
+      const data = event?.data
+      if (data && Number.isInteger(data.turn) && Number.isInteger(data.step)) {
+        origin.turn = data.turn
+        origin.step = data.step
+        origin.sessionSeq = Number.isInteger(event.seq) ? event.seq : null
+        if (data.callId) origin.callId = String(data.callId)
+        break
+      }
+    }
+    if (origin.sessionSeq == null && Number.isInteger(session.seq)) origin.sessionSeq = session.seq
+  } catch {}
+  return origin
+}
+
 const REPORT_SCHEMA = {
   type: 'object',
   properties: {
@@ -293,6 +345,10 @@ const REPORT_OUTPUT = {
       source: { type: 'string', enum: ['hit', 'read'], description: 'hit=steps 命中未读；read=已读待确认' },
       unit: { type:'string' }, originTurn: { type:'integer' },
     } } },
+    skipped: { type: 'array', items: { type: 'object', properties: {
+      card: { type: 'string' }, readSeq: { type: 'integer' },
+    } } },
+    total: { type: 'number' },
     card: { type: 'string' },
     result: { type: 'string' },
     health: { type: 'object' },
@@ -319,6 +375,7 @@ export function registerReportTool(ctx, backend) {
         result:{type:'string',enum:[...REPORT_RESULTS,'pending','skip']},
         scope:{type:'string',enum:['session','unit'],description:'pending 默认查本项目当前会话，unit 只查当前工作单元'},
         readSeq:{type:'integer',description:'核对时传 pending 返回的 readSeq；skip 必填，且须是 proc_card read 产生的序号'},
+        readSeqs:{type:'array',items:{type:'integer'},description:'skip 批量核对：一次传多个 readSeq，只用于卡片维护/查重的读卡记录；与 readSeq 二选一'},
       },
     } : REPORT_SCHEMA,
     output: { schema: REPORT_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
@@ -330,12 +387,17 @@ export function registerReportTool(ctx, backend) {
         const pending = feedback(project,exec,args.scope ?? 'session').map(({id,...row})=>row)
         return {ok:true,pending,hint:pending.length ? '按原工作单元逐张核对，传 readSeq。steps 命中可直接报 success/fail；skip 须先读正文并写原因；结果未定保留待确认。' : '所查范围无待确认的适用卡。'}
       }
-      if (!card) throw new Error('proc_report 需要 card（卡名，不带 .md）')
       if (feedback && result==='skip') {
         const reason = String(args.reason || '').trim()
         if (!reason) throw new Error('skip 必须写 reason：说明这张卡为什么不适用/未采用')
+        if (Array.isArray(args.readSeqs)) {
+          if (!args.readSeqs.length) throw new Error('readSeqs 不能为空')
+          return backend.reportSkip({ project, readSeqs: args.readSeqs, reason }, exec)
+        }
+        if (!card) throw new Error('skip 需要 card 与 readSeq；或传 readSeqs 批量确认')
         return backend.report({card,result,project,readSeq:args.readSeq,reason},exec)
       }
+      if (!card) throw new Error('proc_report 需要 card（卡名，不带 .md）')
       if (!REPORT_RESULTS.includes(result)) throw new Error('proc_report 的 result 只能是 ' + REPORT_RESULTS.join(' / '))
       const reason = String(args.reason || '').trim()
       if (result !== 'success' && !reason) throw new Error('失败或变差时必须写 reason：缺什么、为什么没成')
@@ -521,9 +583,10 @@ const INBOX_ADD_SCHEMA = {
   properties: {
     note: { type: 'string', description: '一行笔记：现象 → 一句话解法；不用带日期、不用带「- 」前缀；尽量 ≤80 字，命令和关键值保留原样。一次写到位，别先随手记再回头重写。' },
     date: { type: 'string', description: '日期 YYYY-MM-DD，缺省今天' },
-    kind: { type: 'string', enum: ['pit', 'cardfix', 'toolbug'], description: 'pit=新坑（默认，进 _inbox.md）；cardfix=现有卡要补/改（要传 card；返回 card 的 id/rev/body 与 feedbackSeq，必须本轮立即改卡归档）；toolbug=插件工具自身出错（只记录，留给插件侧）' },
+    kind: { type: 'string', enum: ['pit', 'cardfix', 'toolbug'], description: 'pit=新坑（默认，进 _inbox.md）；cardfix=现有卡要补/改（要传 card；返回 card 的 id/rev/body 与 feedbackSeq，必须本轮立即改卡归档）；toolbug=插件工具自身出错（只记录；反馈中心按 dsh-heipm / 其他插件分开提供处理提示词）' },
     card: { type: 'string', description: 'kind=cardfix 时的卡名（不带 .md）' },
-    tool: { type: 'string', description: 'kind=toolbug 时的工具名（如 proc_report），用于反馈中心筛选' },
+    tool: { type: 'string', description: 'kind=toolbug 时的出错工具名（如 proc_report、quest_read 或其他插件工具），用于归属与筛选' },
+    plugin: { type: 'string', enum: ['dsh-heipm', 'other'], description: 'kind=toolbug 时可选：问题归属。缺省按 tool 自动判断，proc_*/quest_* 归 dsh-heipm，其余归 other；不确定时再显式传' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
   },
   required: ['note'],
@@ -551,6 +614,12 @@ const INBOX_ADD_OUTPUT = {
     merged: { type: 'boolean' },
     target: { type: 'string' },
     feedbackSeq: { type: 'number' },
+    plugin: { type: 'string' },
+    sessionId: { type: 'string' },
+    sessionSeq: { type: 'integer' },
+    turn: { type: 'integer' },
+    step: { type: 'integer' },
+    callId: { type: 'string' },
     card: {
       type: 'object',
       properties: {
@@ -576,7 +645,7 @@ const INBOX_LIST_OUTPUT = {
 export function registerInboxAddTool(ctx, backend) {
   const tool = {
     name: 'proc_inbox_add',
-    description: 'Record a pitfall or card-fix ticket the moment you hit it. The returned ticket is NOT the end: cardfix must be fixed in this same turn via the returned card (id/rev/body) and feedbackSeq with proc_card update; pit must be triaged before this turn ends (enough evidence -> write/update a card and archive with inbox); toolbug is only recorded for the plugin side. Idempotent: the same note twice does not duplicate.',
+    description: 'Record a pitfall or card-fix ticket the moment you hit it. The returned ticket is NOT the end: cardfix must be fixed in this same turn via the returned card (id/rev/body) and feedbackSeq with proc_card update; pit must be triaged before this turn ends (enough evidence -> write/update a card and archive with inbox); toolbug is recorded for the plugin side and split into dsh-heipm vs other plugins (pass tool, and plugin when ambiguous). Idempotent: the same note twice does not duplicate.',
     parameters: INBOX_ADD_SCHEMA,
     output: { schema: INBOX_ADD_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
@@ -586,7 +655,8 @@ export function registerInboxAddTool(ctx, backend) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date 必须是 YYYY-MM-DD')
       const kind = String(args.kind || 'pit').trim()
       const projectRoot = reportDir(ctx, exec, args.projectPath)
-      if (backend) return backend.addNote({project:projectRoot,note,date,kind,card:args.card,tool:args.tool})
+      const origin = await captureFeedbackOrigin(exec)
+      if (backend) return backend.addNote({project:projectRoot,note,date,kind,card:args.card,tool:args.tool,plugin:args.plugin,origin})
       /* 三种出口：新坑进 inbox，卡待修进卡的「待修」行，工具 bug 进 _toolbugs.md。 */
       if (kind === 'toolbug') {
         const bugFile = path.join(projectRoot, '.dsh', 'dsh-heipm', '_toolbugs.md')
@@ -657,7 +727,7 @@ export function registerInboxAddTool(ctx, backend) {
 export function registerInboxListTool(ctx, backend) {
   const tool = {
     name: 'proc_inbox_list',
-    description: 'List pending pitfall notes from the procedures inbox (_inbox.md, section "## 待整理") with their real file line numbers.',
+    description: 'Legacy pit-only inbox view with line numbers and a read-only snapshot. Prefer proc_feedback_list for all feedback kinds and stable seq values.',
     parameters: INBOX_LIST_SCHEMA,
     output: { schema: INBOX_LIST_OUTPUT, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {
@@ -669,6 +739,50 @@ export function registerInboxListTool(ctx, backend) {
     },
   }
   return registerToolSafely(ctx, tool, 'proc_inbox_list')
+}
+
+const FEEDBACK_LIST_SCHEMA = {
+  type: 'object',
+  properties: {
+    projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区；传 "all" 跨所有项目盘点' },
+    status: { type: 'string', enum: ['open', 'in_progress', 'resolved', 'dismissed', 'all'], description: '默认 open：全部未办结反馈（含处理中）' },
+    kind: { type: 'string', enum: ['all', 'pit', 'cardfix', 'toolbug'], description: '反馈类型；默认 all' },
+    plugin: { type: 'string', enum: ['all', 'dsh-heipm', 'other'], description: '仅 kind=toolbug 时有意义：dsh-heipm=本插件工具问题，other=其他插件问题；默认 all' },
+    limit: { type: 'integer', description: '最多返回多少条，默认 100，上限 200' },
+  },
+  additionalProperties: false,
+}
+
+export function registerFeedbackListTool(ctx, backend) {
+  if (!backend || typeof backend.feedbackList !== 'function') return null
+  const tool = {
+    name: 'proc_feedback_list',
+    description: '统一盘点反馈：默认列本项目未办结的 pit / cardfix / toolbug；传 projectPath:"all" 可跨项目盘点。toolbug 按 plugin 分为 dsh-heipm（本插件）与 other（其他插件），可用 plugin 参数单独筛选。返回稳定 seq、kind、plugin、tool、cardId、cardName、text、createdAt 及来源会话。把 seq 放进 proc_card 的 feedbackSeqs 即可随保存归档（pit 与 cardfix）；toolbug 留给插件侧，在反馈中心标记解决并写修复说明。查重/维护读卡请用 proc_card read 的 maintenance:true。',
+    parameters: FEEDBACK_LIST_SCHEMA,
+    output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+    async execute(args, exec) {
+      const project = String(args.projectPath || '').trim().toLowerCase() === 'all' ? undefined : reportDir(ctx, exec, args.projectPath)
+      const status = String(args.status || 'open')
+      if (!FEEDBACK_LIST_SCHEMA.properties.status.enum.includes(status)) throw new Error('status 只能是 ' + FEEDBACK_LIST_SCHEMA.properties.status.enum.join(' / '))
+      const kind = String(args.kind || 'all')
+      if (!FEEDBACK_LIST_SCHEMA.properties.kind.enum.includes(kind)) throw new Error('kind 只能是 ' + FEEDBACK_LIST_SCHEMA.properties.kind.enum.join(' / '))
+      const plugin = String(args.plugin || 'all')
+      if (!FEEDBACK_LIST_SCHEMA.properties.plugin.enum.includes(plugin)) throw new Error('plugin 只能是 ' + FEEDBACK_LIST_SCHEMA.properties.plugin.enum.join(' / '))
+      const limit = Math.max(1, Math.min(Number(args.limit) || 100, 200))
+      const listed = backend.feedbackList({ project, status, kind, plugin })
+      const items = listed.items.slice(0, limit)
+      return {
+        total: listed.total,
+        shown: items.length,
+        counts: listed.counts,
+        items,
+        hint: listed.total
+          ? '归档 pit / cardfix：把对应 seq 放进 proc_card 的 feedbackSeqs（可多个）随本次保存一起提交；toolbug 按 plugin 分为 dsh-heipm / other，留给插件侧在反馈中心标记已解决并写修复说明。卡片维护/查重读卡传 maintenance:true，不进入采用统计。'
+          : '当前筛选下没有反馈。',
+      }
+    },
+  }
+  return registerToolSafely(ctx, tool, 'proc_feedback_list')
 }
 
 // ---- 卡片检索（proc_find） ----
@@ -821,13 +935,13 @@ export function findCards(dir, keyword, limit = 5, backend, profile = {}) {
     b.score - a.score || b.weight - a.weight || a.name.length - b.name.length)
   const file = eventsFile(dir)
   const cards = ranked.slice(0, limit).map(hit => {
-    const applicability = applicabilitySummary(hit.raw)
+    const { applicability, ...classification } = cardSummary(hit.raw)
     const reasons = [...new Set([...(applicability.reasons ?? []), ...(hit.decision.reasons ?? [])])]
     if (reasons.length) {
       applicability.reasons = reasons
       applicability.status = 'needs-review'
     }
-    const card = { card: hit.name, applicability, mode: hit.decision.mode }
+    const card = { card: hit.name, ...classification, applicability, mode: hit.decision.mode }
     if (hit.decision.missingPrerequisites?.length) card.missingPrerequisites = hit.decision.missingPrerequisites
     if (hit.pieces) card.fragments = hit.pieces
     if (hit.tier !== 'exact') {
@@ -863,6 +977,7 @@ const FIND_SCHEMA = {
     keyword: { type: 'string', description: '任务词：多个短 tag，空格分隔，不限制数量（动作词 / 对象词 / 报错词 / 命令名 / 别名；命中类型越多越相关）；别写整句或带 <> 的占位符' },
     limit: { type: 'number', description: '最多返回几张，默认 5，上限 20' },
     projectPath: { type: 'string', description: '项目绝对路径；缺省取当前会话所在工作区' },
+    maintenance: { type: 'boolean', description: '纯审计、查重、补分类等维护检索传 true；不记命中、采用统计或待确认，也无需 proc_report。' },
   },
   required: ['keyword'],
   additionalProperties: false,
@@ -883,7 +998,7 @@ export function registerFindTool(ctx, backend) {
   const tool = {
     name: 'proc_find',
     description: '每一轮用户消息开工前先查当前阶段的经验，没有例外。需求核对、代码实现、测试或实机验证前主动查；新阻塞或反复失败时在重试前查现象词；同阶段同题复用。'
-      + 'keyword 用多个短 tag（动作词/对象词/报错词/命令名/别名，空格分隔，不限制数量；命中类型越多越相关），别写整句或占位符。返回候选摘要，不含全文；零候选时自动尝试中文拆词，fragments 为低置信度片段。',
+      + 'keyword 用多个短 tag（动作词/对象词/报错词/命令名/别名，空格分隔，不限制数量；命中类型越多越相关），别写整句或占位符。返回候选摘要，不含全文；零候选时自动尝试中文拆词，fragments 为低置信度片段。纯维护任务传 maintenance:true，不计入采用或待确认。',
     parameters: FIND_SCHEMA,
     output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args, exec) {

@@ -8,16 +8,24 @@ whenToUse: proc_inbox_add 返回了 pit / cardfix 待办（必须本轮处理，
 
 > **触发**：proc_inbox_add 返回 cardfix 或 pit 待办（当轮就处理，不等用户命令）/ 用户让记成卡 / 要跑卡库体检。
 > **位置**：卡片只存全局库 `~/.dsh/dsh-heipm/procedures.db`，同一系统用户的**所有项目共用**；待整理与统计也在库里。项目里不再有卡片文件。
+> **统一盘点**：先 `proc_feedback_list({projectPath?, status:'open', kind:'all'})` 看本项目未办结反馈；它同时覆盖 pit / cardfix / toolbug，返回稳定 `seq / kind / cardId / cardName / text / createdAt`。`proc_inbox_list` 只保留作旧版只读快照。
 
 ## 零、待办自动收口（不等用户指令）
 
 `proc_inbox_add` 返回的是待办，不是终点。本轮写下的知识卡待办必须**当轮处理完再结束**；只看本轮返回的，不主动翻历史遗留。
 
-- **cardfix**：返回里的 `card` 已带 `name`、`id`、`rev`、`body`，并给了 `feedbackSeq`。直接改 `card.body`（完整正文），立即调 `proc_card({op:'update', name, id, rev, body, reviewed:true, feedbackSeq})`；保存成功会自动归档这条待修。**不用再 `proc_card read`，不用另查流程，也不用等用户说「修复」**。保存返回 Stale card 时重新 read 后重做。
-- **pit**：回到本轮 `proc_inbox_add` 的返回逐条判断。够格（复发两次以上 / 代价大 / 可复用的正确流程）→ 用 `proc_card` 的 `create` 或 `update` 写入正式卡，保存时用 `inbox:{path,line,text}` 归档这条；不够格 → 留在 inbox，并在回复里说明原因。
+- **cardfix**：返回里的 `card` 已带 `name`、`id`、`rev`、`body`，并给了 `feedbackSeq`（同一张卡若还有别的 open 反馈，`card` 的待修并不止这一条）。直接改 `card.body`（完整正文），立即调 `proc_card({op:'update', name, id, rev, body, reviewed:true, feedbackSeq})` 或 `feedbackSeqs:[...]`；保存成功会自动归档。**不用再 `proc_card read`，不用另查流程，也不用等用户说「修复」**。保存返回 Stale card 时重新 read 后重做。
+- **pit**：回到本轮 `proc_inbox_add` 的返回逐条判断。够格（复发两次以上 / 代价大 / 可复用的正确流程）→ 用 `proc_card` 的 `create` / `update` / `patch` 写入正式卡，保存时传 `feedbackSeqs:[seq]`（多条一起传）；不够格 → 留在 inbox，并在回复里说明原因。
+- **一次保存收多条**：`proc_card` 的 `create` / `update` / `set` / `save` / `patch` 都接受 `feedbackSeqs` 整数数组，可同时归档多条 pit / cardfix；旧参数 `feedbackSeq` 与 `inbox` 快照仍兼容。任一 seq 无效或归档失败会整体回滚。`toolbug` 不能随保存归档。
+- **读卡带未归档反馈**：`proc_card read` 返回 `openFeedback`（该卡仍 open/in_progress 的反馈摘要）；保存后若仍有未归档反馈，返回 `unresolvedFeedback` 与 `hint`，先核对是否本轮已覆盖，再决定带 `feedbackSeqs` 归档。
+- **全量清单**：维护任务用 `proc_card({op:'list',limit:50,offset:0})` 分页枚举全局共享卡（只返回 id、rev、name、主类型/分组和元数据摘要）；需要正文再逐张维护读卡。不要为盘点直接写 SQLite 脚本或改库。
+- **整理授权与默认边界**：用户手动说“整理知识卡”但没明确授权范围时，默认只直接补全或纠正主类型；涉及 `Scope`、工具依赖、引擎、正文重写、合并删除或旧 Godot/Cocos 归属冲突的内容先列提案等用户确认，不把旧项目卡改判给当前项目。**完成邀请自动授权例外**：用户点击完成邀请后，自动回复以“整理知识卡（来自第 N 轮任务完成提醒：用户已点击同意，授权你自行判断并直接完成整理）”开头，这就是用户明确授权：在消息限定的本工作区、本次任务相关范围内，Agent 自行判断并直接完成**新建、优化（含主类型、Scope、工具依赖、引擎/平台、正文、验证）、重命名、合并、删除**，不要再展示提案、逐项请示或等待确认；先查重并保留有效知识与证据，完成后只简短汇报涉及的卡名、动作和原因，无改动也说明，范围外或归属不明只列疑点不改。元数据单字段 `set` 和仅 `set.meta` 的 `patch` 会保留原稿排版；`save`/`update` 或含列表变更的 `patch` 仍会整卡渲染。
+- **完成自审**：真实任务交付、修复验证或内容完成后，先看本轮有无值得入卡的新坑/新方法、过时卡或错分卡；能直接收口的按现有规则当轮处理。仍有值得整理而没做的，在最终答复末尾调用 `proc_card({op:'tidy_hint'})`，原样附上返回的 `question` 问用户是否要整理；未获同意前不批量动手，手动整理时 Scope、依赖、正文重写先提案；用户点击完成邀请给出自动授权后按上一条直接执行并汇报。该操作只读、不改卡、不自动发消息。
+- **维护不进入统计**：纯维护、审计、查重或补分类时，检索用 `proc_find({keyword, maintenance:true})`、读卡用 `proc_card read({name 或 id, maintenance:true})`；它们不计命中/采用、不进待确认，收尾不列为用卡、不调 `proc_report`、也不为交差补读其他候选。只有之前以普通模式产生的待确认记录才需用 `proc_report(skip, readSeqs)` 处理。
+- **反馈来源会话与步骤**：新反馈自动记录 `sessionId`、`turn`、`step`、`sessionSeq`（`proc_feedback_list`、`proc_inbox_add` 返回和面板详情都能看到）。处理 `cardfix` / 整理 `pit` 前，先按这些去原会话定位问题步骤：用包内 `templates/tools/scan-sessions.mjs calls <workspace-slug> <正则> --session <session_id>`，行首 `[tN sM]` 对应 `turn` / `step`。旧反馈没有这些字段（面板显示「未记录」）：用 `project` + `createdAt` 去对应工作区会话日志里找时间最接近的会话和步骤，确认来源后再改卡，不要只凭摘要猜。
 - **toolbug**：只记录在 `_toolbugs.md` / 反馈中心，留给插件侧处理；项目工作区的 agent 不修插件。
 
-收尾前核对：本轮每个 `cardfix` 都应有归档结果（`feedbackResolved:true` 或 `archived:true`）；每个 `pit` 要么已入卡归档，要么明确说明保留原因。没改卡不能写「已补记」。
+收尾前核对：本轮每个 `cardfix` 都应有归档结果（`feedbackResolved:true` 或 `archived:true`，批量时看 `resolvedFeedbackSeqs`）；每个 `pit` 要么已入卡归档，要么明确说明保留原因。没改卡不能写「已补记」。
 
 ## 一、什么该入档（判据）
 
@@ -30,51 +38,93 @@ whenToUse: proc_inbox_add 返回了 pit / cardfix 待办（必须本轮处理，
 
 ## 一·五、先定卡型与标题
 
-- **流程卡优先**：一条验证过的正确做法——适用范围 + 流程步骤 + 验券 + 反例；同一件事做过两次以上、或步骤容易错，就写成流程卡，下次照着做就对。**坑卡**只做补充：报错/异常现象 → 根因 → 修法 → 验证；不要只记“我踩了坑”。
-- **标题就是检索入口**：`分类-短标题`（4~16 字，写动作/对象/现象，如 `飞书-发送多行消息`、`工具-FTS5短词查不到`）。别用“怎么 / 如何 / 正确 / 问题”这类虚词长句；项目名、版本号放 `Scope`，不要放进标题。
+先问「缺少这张卡，最主要会失去什么？」按主要用途选 **一个** `meta.主类型`，只写中文单值：流程、操作、排障、验证、约束、说明。分组由主类型推导，不另填。`Scope` 管适用范围，领域、工具及现象用相应元数据和检索词表达。
+
+| 分组 | 主类型 | 判据 | 正例 | 反例（应归） |
+|---|---|---|---|---|
+| 执行 | 流程 | 串联多个动作交付完整结果 | 构建、实测并交接微信小游戏 | 仅启动模拟器（操作） |
+| 执行 | 操作 | 完成一个可复用动作 | 模拟器发起一次触摸 | 点击无响应时定位原因（排障） |
+| 保障 | 排障 | 从异常到定位、修复和复验 | 预览进错场景时查起点并修复 | 正常切换预览场景（操作） |
+| 保障 | 验证 | 依据证据判断是否达标 | 核对构建产物确认分包生效 | 分包缺失时修复配置（排障） |
+| 指导 | 约束 | 明确何时必须做或禁止做 | 上线由用户决定，交接后停止 | 解释发布渠道差异（说明） |
+| 指导 | 说明 | 解释概念、原理或选择依据 | 调试包与正式包的差异 | 实际生成正式包（操作） |
+
+**混合卡决策表**
+
+| 情形 | 处理 |
+|---|---|
+| 一个目标，附步骤、检查、简短异常提示或原理 | 保留一张，按最终用途分类；有步骤不等于流程，有复验不等于验证。 |
+| 一段内容有独立触发条件、独立结果，且能单独复用 | 先查重，复用或拆为独立卡；主卡只留触发条件和指向，不复制整段。 |
+| 通用动作夹带本机坐标、项目地址或用户限制 | 参数移到环境或项目配置，限制按真实范围保留；经验卡不能授予权限。 |
+| 主用途仍无依据 | 留空显示「未分类」，不把「未分类」写成第七种值，不根据旧前缀猜测。 |
+
+**试用反馈**：发现错分，记录触发原话、当前主类型、期望主类型和判断依据。已有卡用 `cardfix` 按第零节核实，再用 `update` 改卡头并归档；无反馈的单字段维护可用 `set` 的 `field:'meta.主类型', value:'验证'`；它只插入、替换或删除主类型行，保留原正文排版，回读确认范围与其他内容未变。若类型正确但工具展示错误，按 `toolbug` 分流，不靠改卡名绕过。
+
+- **标题就是检索入口**：用简短的动作、对象或现象（如 `模拟器自动化触摸`、`FTS5短词查不到`），不强制分类前缀。保留旧卡名和已有引用，不为分类批量改名。
 - **标题、触发、锚点不限制 tag 数量**：动作词/对象词/报错词/命令名/同义别名等不同类型的短 tag 越多越好，同一张卡覆盖的类型越多、命中越多，相关性越高；每个 tag 要短，别写整句。建卡前先 `proc_find` 用多个短 tag 查重。
 
 ## 二、分类与适用范围
 
 判据只有一句：**去掉项目标识之后，这张卡在别的项目里还成立吗？**
 
-| 类型 | 怎么处理 |
-| --- | --- |
-| 通用 | 项目名、ID、哈希表、数据表、绝对路径、游戏/模组版本号全部抹掉，只留现象、命令、判据 |
-| 技术栈限定 | 写明引擎/工具名、版本与前置条件；案例路径不是运行前提 |
-| 仅本项目 | 卡头写 `Scope: project:<slug>`；大表放项目数据文件，卡里只留指针 |
-| 不确定 | **先按「仅本项目」写**；第二个项目真的复发了再泛化，别提前抽象 |
-| 重复 | 先按卡名和触发行搜一遍；同一现象只留一张，触发词合并进留下的那张 |
+先按下面顺序定 `Scope` 和配套字段；**`Scope` 只取一个值，写错字段会被判「待复核」或匹配不到**：
 
-红线：通用卡里不出现项目名、ID、表名、绝对路径、专属数据——写进去「换个项目还能用」就成了谎话。
+| 类型 | `Scope` 与配套字段 | 必须怎么写 |
+| --- | --- | --- |
+| 通用 | `Scope: general` | 换项目、换软件都成立；不写引擎/平台/工具依赖。 |
+| 指定软件/工具 | `Scope: tool` + `> **工具依赖**：<软件名>` | **必须写软件名字本身**，如 `飞书` / `Feishu`；写的是软件/产品，不是它所在的系统平台。指定了飞书却写成 `Scope: stack` + `平台: windows` 不合格——`平台` 只放操作系统。 |
+| 仅技术栈 | `Scope: stack` + `> **引擎**：<引擎@版本>` / `> **平台**：<操作系统>` | 只在确实依赖引擎、运行时或操作系统行为时才写；`平台` 只填 `windows` / `linux` / `macos` 等，不能拿平台代替软件名。 |
+| 仅本项目 | `Scope: project:<工作区文件夹名>` | **必须原样写当前工作区根目录的文件夹名**（大小写、连字符都一致），不是项目简称、显示名、别名或自拟 slug。工作区在 `.../MoerWechatGame-Project2-Xiuxian` 就写 `project:MoerWechatGame-Project2-Xiuxian`；写 `project:moerwechat` 不合格。 |
+| 本项目 + 软件 | `Scope: project:<工作区文件夹名>` + `> **工具依赖**：<软件名>` | 范围归属到具体工作区，软件名仍写进工具依赖。 |
+| 不确定 | **先按「仅本项目」写** | 用当前工作区的文件夹名兜底；第二个项目真的复发了再泛化，别提前抽象。 |
+| 重复 | 先按卡名和触发行搜一遍 | 同一范围、触发条件和目标的重复内容合并；同一现象但目标不同按混合卡决策表处理。 |
+
+**落盘前逐项核对**：
+
+- 写了 `project:<...>` 的：把 `<...>` 和当前工作区根目录文件夹名逐字对比；不得使用简称、别名或旧的自拟项目键。（工作区根的 `.dsh/project-key` 若存在且不一致，只作历史兼容，不要按它新写 Scope。）
+- 指定软件时核对 `工具依赖`；跨项目用 `Scope: tool`，仅本项目用项目范围。`平台` 只写操作系统。
+- `Scope: general` 里不能夹带引擎/平台/工具依赖；`Scope: tool` 不能只有 `平台: windows` 而没有软件名。
+- 红线：通用卡里不出现项目名、ID、表名、绝对路径、专属数据——写进去「换个项目还能用」就成了谎话。
 
 ## 三、一张卡写四条（缺一不许入档）
 
 1. **触发**：任务里会出现的说法（报错原文 / 操作 / 现象词），多写别名更好搜
-2. **首选姿势**：可直接抄的命令或代码
+2. **首选姿势**：可复用的动作或判断依据；约束写清边界，说明写清区别，不虚构命令
 3. **反面清单**：试过不通的弯路 + 为什么不通
-4. **验证**：**两截** —— 哪一步能让它变红、哪一步能证明它变绿
+4. **验证**：**两截** —— 哪一步能让它变红、哪一步能证明它变绿；约束或说明可用能区分正反例的可核查依据
 
 ## 四、卡头字段
 
 ```markdown
-# 分类-现象
+# 微信分包产物核验
 
-> **适用范围**：通用 / 技术栈限定 / 仅本项目
+> **主类型**：验证
+> **Scope**：project:<工作区文件夹名>（或 general / stack / tool）
+> **工具依赖**：<指定软件时写软件名，如 飞书 / Feishu；不指定就删掉本行>
 > **触发**：...
 > **锚点**：`关键词` / `关键词`
 > **首发步数**：N（本卡有效命中/阅读到上报之间的工具调用数，写卡与上报本身不算；同一轮内跨任务作用域累计，其他候选卡的阅读不打断，不跨轮次；旧卡没写就别手填，成功上报会按实际自动补，返回 stepsReason 时按提示显式传 steps）
 > **验证**：...
 ```
 
-卡名就是索引：`分类-现象`，分类用 工具 / 界面 / 插件 / 脚本 / 流程 / 文件 / 抓取 / 需求 / 测试 之一。检索靠库里的全文索引与标签，**不用再维护索引文件**。完整字段格式见 `templates/card-template.md`（导出格式参考，不是手写目标）。
+检索靠库里的全文索引与标签，**不用再维护索引文件**。旧卡缺主类型仍可读、可查，不强制补填。完整字段格式见 `templates/card-template.md`（导出格式参考，不是手写目标）。
+
+`Scope` 决定检索时的可适用性：`general` / `stack` / `tool` / `project:<工作区文件夹名>`。旧的「**适用范围**」自由文本不是机器判定依据，不要只写它。
+
+**锚点 / 触发分隔规则**：手写 Markdown 的 `锚点`、`触发` 行按 `/`、`、`、`,`、`，` 切分；结构化 `save` / `set` / `patch` 写入数组时，每个数组元素是一个 tag，含 `/` 或逗号的元素（如 `.git/info/exclude`、`a,b`）会被转义保存，读回仍是同一个元素，不会二次切分。手写行若想保留带分隔符的单个 tag，用反斜杠转义（如 `.git\/info\/exclude`）。
 
 ## 五、落盘流程（只走 proc_card）
 
-1. 记新坑：`proc_inbox_add(note)`；看待整理：`proc_inbox_list()`。工具没挂上才考虑别的路子，别自己找插入位置。
-2. 建卡：`proc_card({op:'create', name, body})`；改卡：先 `op:'read'` 拿 `id` 与 `rev`，再 `op:'update'`，版本冲突必须重读，不许盲目覆盖。
-3. 整理待办：新坑从 `proc_inbox_list` 取 `path` 与选中项的 `line`、`text` 合成 `inbox`；`cardfix` 用 `proc_inbox_add` 返回的 `seq` 传 `feedbackSeq`，或用它的 `target`/`line`/`text` 合成 `inbox`。随 `proc_card` 的 `update`/`set`/`save` 提交，快照过期要重查，保存失败不会消费待办。
-4. 需要文件形态时（审阅、批量改）：`proc_card({op:'export', dir})` 导出，改完用 `changes` 看差异、`apply` 加 `confirm:true` 回导。**不要手写项目里的 .md 卡。**
+1. **盘点与记录**：统一看 `proc_feedback_list({projectPath?, status:'open', kind:'all'})`；跨项目批量处理传 `projectPath:'all'`。记一条用 `proc_inbox_add(note, kind?)`。`proc_inbox_list()` 只作旧版 pit 快照，不用它拿卡片待修。
+   - 返回里的 `sessionId` / `turn` / `step` / `sessionSeq` 就是这条反馈的会话来源；修卡或整理前先定位到该会话步骤，老记录缺字段时按来源项目 + 创建时间搜会话。
+2. **建卡 / 改卡先选对粒度**（都需要 `reviewed:true`，`name` 是卡名不带 `.md`）：
+   - `create` / `update`：提交完整 Markdown `body`；`update` 需带 `id` 与当前 `rev`，版本冲突必须重读，不许盲目覆盖。
+   - `save`：提交**整卡字段** `card:{title,summary,meta,triggers,anchors,steps,checks,antipatterns,notes}`；面板表单可用，缺省数组会覆盖为空，不适合只改一处。
+   - `set`：一次只改一个 `field`（`title` / `summary` / `meta.<key>` / `triggers` / `anchors` / `steps` / `checks` / `antipatterns` / `notes`），传 `value`。
+   - `patch`：字段级局部修改并返回 `changes` 摘要，可一次改多字段。例：`proc_card({op:'patch', name:'卡名', rev:3, reviewed:true, patch:{append:{anchors:['.git/info/exclude'], notes:['补一条'], steps:[{text:'补一步'}]}, remove:{notes:['删一条']}, set:{summary:'新适用范围', meta:{Scope:'general'}}}, feedbackSeqs:[12,15]})`。`steps` 按 `text`、`antipatterns` 按 `wrong` 移除。
+3. **随保存归档反馈**：把 `proc_feedback_list` 返回的 `seq` 放进 `feedbackSeqs:[...]`（或单条 `feedbackSeq`），随本次 `create` / `update` / `set` / `save` / `patch` 一次提交；可在同一次保存中既改正文又归档 pit / cardfix 多条。旧的 `inbox:{path,line,text}` 快照仍兼容，但 seq 不随快照漂移，优先用 seq。保存失败不会消费待办。
+4. **维护读卡**：只为查重 / 审计 / 补分类读正文时用 `proc_card read({name 或 id, maintenance:true})`，不产生采用统计、待确认，也无需上报；读卡返回的 `openFeedback` 可直接看到该卡还有哪些待修。维护检索同样传 `maintenance:true`。用 `id` 读、`review-pending` 看待发布私有卡（旧名 `pending` 兼容）。
+5. 需要文件形态时（审阅、批量改）：`proc_card({op:'export', dir})` 导出，改完用 `changes` 看差异、`apply` 加 `confirm:true` 回导。**不要手写项目里的 .md 卡。**
 
 **待整理 ≠ 知识卡**：`proc_inbox_add` 只进 inbox。用户指出知识卡缺内容、或你已确认某张卡缺步骤且要生效时，本轮必须 `proc_card read → update` 把内容合并进正文，并在保存时把对应 inbox 条目一起提交消费；没改卡只能写“仅记 inbox，待整理”，不许说“已补记”。
 
@@ -88,7 +138,7 @@ SQLite 模式：用户在面板把任意非 `done` 叶子选为 `done`，或亲�
 
 用户要求「你自己审」时，不必逐张点面板：
 
-1. `proc_card({op:'pending', limit:50})` 取待发布清单，按 `risky` / `home` / `secret` / `paths` 分类；清单不含正文。
+1. `proc_card({op:'review-pending', limit:50})` 取待发布清单，按 `risky` / `home` / `secret` / `paths` 分类；清单不含正文。（旧名 `pending` 仍兼容。）
 2. 安全卡直接 `proc_card({op:'publish', id, rev, reviewed:true})` 原样发布。
 3. 有风险卡先 `inspect` 读全文，把绝对路径、用户名、密钥、时间戳/堆栈脱敏，再用 `body` 提交新正文发布。
 4. 脱敏后仍不确定是否可共享的，保留为私有并在汇报里点名，不猜。

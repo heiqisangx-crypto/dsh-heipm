@@ -125,18 +125,26 @@ export function createLedger(db) {
     const session = String(exec?.agent?.id ?? '')
     if (!session) throw new Error('核对经验需要当前会话')
     const {unit} = scope(project,session)
-    return db.prepare(`WITH latest AS (
-      SELECT e.unit,e.card,e.rev,max(e.seq) AS seq,coalesce(f.review,(
-        SELECT r.seq FROM reviews r WHERE r.project=e.project AND r.unit=e.unit AND r.boundary>=e.seq
-        ORDER BY r.boundary LIMIT 1)) AS reviewId
-      FROM usage_event e LEFT JOIN late_feedback f ON f.event=e.seq
+    // 每张卡只看本会话范围里最后一次接触：换任务/需求后重新读、报、跳，或卡已升版，旧的 hit/read 都不该再挂着。
+    return db.prepare(`WITH touch AS (
+      SELECT e.seq,e.unit,e.turn,e.kind,e.card,e.rev
+      FROM usage_event e
       WHERE e.project=? AND e.session=? AND (? OR e.unit=?)
         AND (e.kind IN ('read','report','skip') OR (e.kind='hit' AND e.outcome='steps'))
-      GROUP BY e.unit,e.card,e.rev,reviewId)
-      SELECT e.seq AS readSeq,e.kind AS source,v.name AS card,e.rev,e.card AS id,e.unit,e.turn AS originTurn,l.reviewId AS review FROM latest l
-      JOIN usage_event e ON e.seq=l.seq JOIN versions v ON v.id=e.card AND v.rev=e.rev
-      WHERE e.kind IN ('read','hit') AND v.shared=1
-      ORDER BY e.unit=? DESC,e.seq`).all(project,session,Number(range==='session'),unit,unit)
+    ), latest AS (
+      SELECT card,max(seq) AS seq FROM touch GROUP BY card
+    )
+    SELECT e.seq AS readSeq,e.kind AS source,v.name AS card,e.rev,e.card AS id,e.unit,e.turn AS originTurn,
+      coalesce(f.review,(
+        SELECT r.seq FROM reviews r WHERE r.project=e.project AND r.unit=e.unit AND r.boundary>=e.seq
+        ORDER BY r.boundary LIMIT 1)) AS review
+    FROM latest l
+    JOIN usage_event e ON e.seq=l.seq
+    JOIN versions v ON v.id=e.card AND v.rev=e.rev
+    JOIN cards c ON c.id=e.card AND c.rev=e.rev AND c.deleted=0
+    LEFT JOIN late_feedback f ON f.event=e.seq
+    WHERE e.kind IN ('read','hit') AND v.shared=1
+    ORDER BY e.unit=? DESC,e.seq`).all(project,session,Number(range==='session'),unit,unit)
   }
   return {scope,bind,event,summary,task,measureSteps,measuredSteps,pending}
 }

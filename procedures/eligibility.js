@@ -8,18 +8,22 @@ export function eligibility(body, p = {}, query = '') {
   const reasons = new Set(a.reasons)
   // A matching explicit project key is the strongest boundary; legacy free text
   // stays informational instead of blocking that project's own steps.
-  const projectScoped = Boolean(a.projectKey && p.projectKey && a.projectKey === p.projectKey)
+  const projectKeys = [p.projectKey, ...(p.projectAliases ?? [])].filter(Boolean)
+  const projectScoped = Boolean(a.projectKey && projectKeys.includes(a.projectKey))
   if (projectScoped) { reasons.delete('旧版条件待核对'); reasons.delete('含其他技术栈示例') }
-  const missingPrerequisites = a.requiredTools.filter(t => !p.tools?.includes(t))
+  // Lowercase tool ids are checked against the agent tools; product-style software names stay declarative.
+  const softwareName = name => /[^\x00-\x7F]/.test(name) || /^[A-Z]/.test(name)
+  const missingPrerequisites = a.requiredTools.filter(t => !softwareName(t) && !p.tools?.includes(t.toLowerCase()))
   const requested = engines(query)
   const compare = /对比|比较|跨栈|\b(?:vs|compare)\b/i.test(query)
   const target = requested.length === 1 ? requested[0] : p.engine
   const active = [p.platform,p.engine,target,...requested,...p.stacks ?? [],...p.tools ?? []]
   if (p.projectKey) active.push('project:'+p.projectKey.toLowerCase())
+  for (const alias of p.projectAliases ?? []) active.push('project:'+String(alias).toLowerCase())
   let blocked = false
   function deny(reason) { blocked = true; reasons.add(reason) }
   if (a.excludes.some(x => active.includes(x))) deny('命中排除项')
-  if (a.projectKey && a.projectKey !== p.projectKey) deny('项目不匹配')
+  if (a.projectKey && !projectKeys.includes(a.projectKey)) deny('项目不匹配')
   if (meta['Scope冲突（待复核）'] || meta['Scope尾注（待复核）'] || reasons.has('项目身份未确认')) deny('项目归属未核实')
   if (a.platforms.length && !a.platforms.includes(p.platform)) deny('平台不匹配')
   if (p.directory === null) reasons.add('目标目录未确认')

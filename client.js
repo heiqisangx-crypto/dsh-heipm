@@ -127,6 +127,12 @@ window.__ModuleLoader__.load({
       'card.card': 'Card',
       'procedures.block.title': 'Procedures',
       'hint.readonly': 'Read only',
+      'tidy.title': 'Automatically tidy knowledge cards related to this task?',
+      'tidy.body': 'Only cards from the current workspace that relate directly to this task are in scope—not other projects or the whole library. The agent decides what to create, update, rename, merge or delete, then briefly reports back. No confirmation round.',
+      'tidy.accept': 'Tidy and report',
+      'tidy.decline': 'Not now',
+      'tidy.failed': 'Could not send the request. Try again.',
+      'tidy.locked': 'A new message was sent, so this invitation can no longer be used.',
     }
 
     const ZH = {
@@ -245,6 +251,12 @@ window.__ModuleLoader__.load({
       'card.card': '卡片',
       'procedures.block.title': '经验流程',
       'hint.readonly': '只读',
+      'tidy.title': '要自动整理本次任务相关的知识卡吗？',
+      'tidy.body': '只处理本工作区、与本次任务直接相关的知识卡，不包含其他项目或全库旧卡。Agent 会自行判断新建、优化、重命名、合并或删除，完成后简短汇报，无需你逐项确认。',
+      'tidy.accept': '整理并汇报',
+      'tidy.decline': '暂不',
+      'tidy.failed': '发送失败，请稍后再试。',
+      'tidy.locked': '你已发出新的消息，这条邀请不能再操作。',
     }
 
     const CSS = `
@@ -2973,6 +2985,138 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /* 完成邀请是会话流里的常驻行：以本轮 turn/end 为锚点，所有行共用一份轮询结果。 */
+    const TIDY_INVITE_KIND = 'heipm-tidy-invite'
+    const TIDY_INVITE_DEFINITION = {
+      kind: TIDY_INVITE_KIND,
+      target: 'chat',
+      match: event => event && event.type === 'turn/end' && event.data && event.data.reason && event.data.reason.kind === 'completed'
+        ? { id: String(event.data.turn), role: 'start' }
+        : null,
+      start: (context, match) => ({ turn: match.event.data.turn, seq: match.event.seq, time: match.event.time }),
+      update: context => context.state,
+      buildViewNode: context => {
+        const state = context.state
+        if (!state) return null
+        const location = (context.start && context.start.location) || (context.matches[0] && context.matches[0].location) || { kind: 'unresolved' }
+        return {
+          key: context.key,
+          kind: TIDY_INVITE_KIND,
+          id: context.id,
+          target: 'chat',
+          anchorSeq: state.seq + 0.2,
+          location,
+          visibility: 'visible',
+          groupTree: 'turn',
+          data: { turn: state.turn },
+        }
+      },
+    }
+
+    const TIDY_INVITE_CSS = `
+      .pm-tidy-row {
+        display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: 100%; margin: 8px 0 4px;
+        padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 30%, transparent);
+        border-radius: var(--hm-radius, 10px); background: var(--hm-panel, var(--dsw-alias-bg-layer-1, #ffffff));
+        color: var(--hm-ink, var(--dsw-alias-label-primary, #1b1b1c)); font-family: inherit;
+      }
+      .pm-tidy-head { display: flex; align-items: center; gap: 7px; }
+      .pm-tidy-mark { color: var(--hm-accent, #d9730d); font-size: 13px; line-height: 1; }
+      .pm-tidy-title { font-size: 13px; font-weight: 600; line-height: 1.5; }
+      .pm-tidy-body { font-size: 12.5px; line-height: 1.65; color: var(--hm-dim, var(--dsw-alias-label-secondary, #61666b)); }
+      .pm-tidy-locked { font-size: 11.5px; line-height: 1.5; color: var(--hm-dim, var(--dsw-alias-label-secondary, #61666b)); }
+      .pm-tidy-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+      .pm-tidy-btn {
+        font: inherit; font-size: 12px; line-height: 1.4; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+        border: 1px solid color-mix(in srgb, var(--hm-line, #94a3b8) 35%, transparent);
+        background: transparent; color: var(--hm-ink, var(--dsw-alias-label-primary, #1b1b1c));
+      }
+      .pm-tidy-btn:hover:not(:disabled) { border-color: var(--hm-accent, #d9730d); color: var(--hm-accent, #d9730d); }
+      .pm-tidy-btn.primary { border-color: transparent; background: var(--hm-accent, #d9730d); color: #ffffff; font-weight: 600; }
+      .pm-tidy-btn.primary:hover:not(:disabled) { filter: brightness(.94); color: #ffffff; }
+      .pm-tidy-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--hm-accent, #d9730d) 50%, transparent); outline-offset: 1px; }
+      .pm-tidy-btn:disabled { opacity: .5; cursor: not-allowed; }
+      .pm-tidy-error { font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-state-error-primary, #c62828); }
+    `
+
+    const tidyInviteListeners = new Set()
+    let tidyInviteSnapshot = { invites: [], loaded: false }
+    let tidyInviteTimer = null
+    let tidyInvitePulling = false
+
+    function publishTidyInvites(next) {
+      tidyInviteSnapshot = next
+      for (const listener of tidyInviteListeners) { try { listener(next) } catch {} }
+    }
+
+    async function pullTidyInvites() {
+      if (tidyInvitePulling) return
+      tidyInvitePulling = true
+      try {
+        const result = await api({ action: 'tidy.pending' })
+        publishTidyInvites({ invites: result && Array.isArray(result.invites) ? result.invites : [], loaded: true })
+      } catch {} finally { tidyInvitePulling = false }
+    }
+
+    function subscribeTidyInvites(listener) {
+      tidyInviteListeners.add(listener)
+      if (tidyInviteListeners.size === 1) {
+        pullTidyInvites()
+        tidyInviteTimer = setInterval(pullTidyInvites, 2000)
+      }
+      return () => {
+        tidyInviteListeners.delete(listener)
+        if (tidyInviteListeners.size === 0 && tidyInviteTimer) { clearInterval(tidyInviteTimer); tidyInviteTimer = null }
+      }
+    }
+
+    /* 完成后的整理邀请：常驻在本轮末尾，用户选同意或暂不；不改卡。 */
+    function TidyInviteRow(props) {
+      const t = props.t
+      const sessionId = props.sessionId != null ? String(props.sessionId) : ''
+      const turn = props.node && props.node.data ? props.node.data.turn : null
+      const [snapshot, setSnapshot] = useState(tidyInviteSnapshot)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      useEffect(() => subscribeTidyInvites(setSnapshot), [])
+      const invite = snapshot.invites.find(item => item && String(item.sessionId) === sessionId && item.turn === turn) || null
+      if (!invite) return null
+      const locked = invite.clickable === false
+      const disabled = busy || locked
+      const answer = async decision => {
+        if (disabled) return
+        setBusy(true)
+        setError(null)
+        try {
+          const result = await api({ action: 'tidy.respond', id: invite.id, decision })
+          setBusy(false)
+          if (result && result.resolved === false) {
+            if (result.reason === 'send-failed') setError(t('tidy.failed'))
+            else await pullTidyInvites()
+            return
+          }
+          publishTidyInvites({ invites: tidyInviteSnapshot.invites.filter(item => item.id !== invite.id), loaded: true })
+        } catch {
+          setBusy(false)
+          setError(t('tidy.failed'))
+        }
+      }
+      return h('div', { className: 'pm-tidy-row', role: 'group', 'aria-label': t('tidy.title'), 'data-tidy-invite': invite.id, 'data-tidy-turn': String(turn), 'data-tidy-locked': locked ? 'true' : 'false' },
+        h('style', null, TIDY_INVITE_CSS),
+        h('div', { className: 'pm-tidy-head' },
+          h('span', { className: 'pm-tidy-mark', 'aria-hidden': 'true' }, '✦'),
+          h('div', { className: 'pm-tidy-title' }, t('tidy.title')),
+        ),
+        h('div', { className: 'pm-tidy-body' }, t('tidy.body')),
+        locked ? h('div', { className: 'pm-tidy-locked' }, t('tidy.locked')) : null,
+        error ? h('div', { className: 'pm-tidy-error', role: 'alert' }, error) : null,
+        h('div', { className: 'pm-tidy-actions' },
+          h('button', { type: 'button', className: 'pm-tidy-btn', disabled, onClick: () => answer('decline') }, t('tidy.decline')),
+          h('button', { type: 'button', className: 'pm-tidy-btn primary', disabled, onClick: () => answer('accept') }, t('tidy.accept')),
+        ),
+      )
+    }
+
     function apply(ctx) {
       const locale = ctx.locale
       const disposers = []
@@ -2983,6 +3127,15 @@ window.__ModuleLoader__.load({
       ensureProcedures({ locale, registerLocale: dispose => disposers.push(dispose) })
       ensureQuest({ locale, registerLocale: dispose => disposers.push(dispose) })
       installClientFeatures(ctx, workspaces, t)
+      if (ctx.uiConversation && ctx.uiConversation.events && typeof ctx.uiConversation.events.register === 'function') {
+        ctx.effect(() => ctx.uiConversation.events.register(TIDY_INVITE_DEFINITION), 'dsh-heipm: tidy invite definition')
+      }
+      ctx.effect(() => ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+        name: 'conversation.chat.node',
+        key: TIDY_INVITE_KIND,
+        locale: NS,
+        inject: () => ({ t }),
+      }, TidyInviteRow)), 'dsh-heipm: tidy invite row')
       /* 主题先落地再挂设置页：打开页面就是用户上次选的颜色。 */
       loadTheme()
       ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -3018,7 +3171,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'workspaces'],
+      inject: ['slots', 'locale', 'workspaces', 'uiConversation'],
       apply,
       __test: {
         installWorkspaceContextMenu,

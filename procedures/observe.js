@@ -28,13 +28,17 @@ export function observeUsage(ctx, backend) {
       return
     }
     if (exec.name==='proc_find' && !result.isError) {
-      ledger.event(project,exec,'find',{outcome:result.value.total ? 'match' : 'miss'})
-      for (const hit of result.value.cards) {
-        const card = backend.lookup(hit.card)
-        if (card) ledger.event(project,exec,'hit',{...card, outcome:hit.mode})
+      // Maintenance searches are not workflow adoption or pending work.
+      if (args.maintenance !== true) {
+        ledger.event(project,exec,'find',{outcome:result.value.total ? 'match' : 'miss'})
+        for (const hit of result.value.cards) {
+          const card = backend.lookup(hit.card)
+          if (card) ledger.event(project,exec,'hit',{...card, outcome:hit.mode})
+        }
       }
     } else if (exec.name==='proc_card' && !result.isError && args.op==='read') {
-      ledger.event(project,exec,'read',result.value)
+      // Maintenance/dedupe reads are not workflow adoption.
+      if (args.maintenance !== true && result.value?.maintenance !== true) ledger.event(project,exec,'read',result.value)
     } else if (!/^(proc_|quest_|timeline_)/.test(exec.name) && !['run_code','multi_tool_use.parallel'].includes(exec.name)) {
       if (!ledger.event(project,exec,'step',{outcome:result.isError ? 'error' : 'ok'})) return
       const {unit} = ledger.scope(project,String(exec.agent.id))

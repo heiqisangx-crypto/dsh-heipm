@@ -386,5 +386,15 @@ ok('addItems hangs the tree under parentId and validates it', () => {
 })
 db5.close()
 
+ok('opening a fresh project database creates missing parent directories', () => {
+  const nested = path.join(dir, 'fresh-project', '.dsh', 'dsh-heipm', 'quest.db')
+  const fresh = openQuestDb(nested)
+  try {
+    assert.equal(readTree(fresh).requirements.length, 0)
+    addRequirement(fresh, '空项目首次读取')
+    assert.equal(readTree(fresh).requirements[0].title, '空项目首次读取')
+  } finally { fresh.close() }
+})
+
 await rm(dir, { recursive: true, force: true })
 console.log(`quest-store: ${passed} ok`)

@@ -9,8 +9,29 @@ const LIST_ITEM = /^\s*(?:[-*]|\d+\.)\s+(.*)$/
 const TABLE_ROW = /^\s*\|(.+)\|\s*$/
 
 const clean = value => String(value ?? '').replace(/\r\n/g, '\n').trimEnd()
-const splitTags = value => String(value ?? '')
-  .split(/\s*[/、,，]\s*/).map(item => item.trim()).filter(Boolean)
+const TAG_BREAKS = new Set(['/', '、', ',', '，'])
+const TAG_ESCAPES = new Set(['\\', '/', '、', ',', '，'])
+// Structured writes escape separators so an anchor such as .git/info/exclude survives a round trip.
+function splitTags(value) {
+  const text = String(value ?? '')
+  const out = []
+  let part = ''
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '\\' && i + 1 < text.length && TAG_ESCAPES.has(text[i + 1])) {
+      part += text[++i]
+    } else if (TAG_BREAKS.has(ch)) {
+      if (part.trim()) out.push(part.trim())
+      part = ''
+    } else part += ch
+  }
+  if (part.trim()) out.push(part.trim())
+  return out
+}
+
+export function joinTags(tags) {
+  return tags.map(tag => String(tag).replace(/[\\/、,，]/g, ch => '\\' + ch)).join(' / ')
+}
 
 export function restoreScope(meta, text) {
   const values = new Set()
@@ -56,7 +77,26 @@ export function restoreScope(meta, text) {
   } else if (values.size) meta.Scope = [...values][0]
 }
 
-export function parseCardMarkdown(text) {
+const typeGroups = new Map([
+  ['流程', '执行'], ['操作', '执行'],
+  ['排障', '保障'], ['验证', '保障'],
+  ['约束', '指导'], ['说明', '指导'],
+])
+
+// Only explicit metadata counts. Legacy title prefixes describe unrelated dimensions.
+export function cardType(meta) {
+  const primaryType = meta['主类型']
+  const typeGroup = typeGroups.get(primaryType)
+  return typeGroup ? { primaryType, typeGroup } : {}
+}
+
+export function validateType(value) {
+  if (value != null && value !== '' && !typeGroups.has(value)) {
+    throw new Error('主类型只能单选：' + [...typeGroups.keys()].join('、'))
+  }
+}
+
+export function parseCardMarkdown(text, { validate = false } = {}) {
   const lines = clean(text).split('\n')
   const card = { title: '', summary: '', meta: {}, triggers: [], anchors: [], steps: [], checks: [], antipatterns: [], notes: [], preamble: {}, extra: [] }
   let section = null
@@ -73,6 +113,10 @@ export function parseCardMarkdown(text) {
       const title = /^#\s+(.+)$/.exec(line)
       if (title) { card.title = title[1].trim(); continue }
       const meta = META_LINE.exec(line)
+      if (validate && meta?.[1].trim() === '主类型') {
+        if (Object.hasOwn(card.meta, '主类型')) throw new Error('主类型不能重复')
+        validateType(meta[2].trim())
+      }
       if (meta && meta[1].trim().toLowerCase() !== 'scope') card.meta[meta[1].trim()] = meta[2].trim()
       continue
     }
@@ -144,11 +188,18 @@ function renderSteps(steps, preambleOf = {}) {
 }
 
 export function renderCardMarkdown(card) {
+  validateType(card.meta?.['主类型'])
   const meta = { ...card.meta }
   const same = (a, b) => a.length === b.length && a.every((item, index) => item === b[index])
   // Keep the author's original separator unless the tags were actually edited.
-  if (card.triggers?.length && !same(splitTags(meta['触发']), card.triggers)) meta['触发'] = card.triggers.join(' / ')
-  if (card.anchors?.length && !same(splitTags(meta['锚点']), card.anchors)) meta['锚点'] = card.anchors.join(' / ')
+  if (card.triggers && !same(splitTags(meta['触发']), card.triggers)) {
+    if (card.triggers.length) meta['触发'] = joinTags(card.triggers)
+    else delete meta['触发']
+  }
+  if (card.anchors && !same(splitTags(meta['锚点']), card.anchors)) {
+    if (card.anchors.length) meta['锚点'] = joinTags(card.anchors)
+    else delete meta['锚点']
+  }
   const out = [`# ${card.title || '未命名'}`, '']
   for (const [key, value] of Object.entries(meta)) {
     if (value && key !== '标题') out.push(`> **${key}**：${value}`)
@@ -166,6 +217,97 @@ export function renderCardMarkdown(card) {
     out.push(`## ${extra.heading}`, '', ...extra.lines.map(line => line.trimEnd()), '')
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
+}
+
+
+// Edit ordinary metadata lines in place. Derived keys or legacy plain headers fall back to full rendering.
+export function setMetaHeader(text, key, value, known = {}) {
+  if (!key || key === '标题' || key.includes('待复核') || key.includes('冲突')) return null
+  if (key === '主类型') validateType(value)
+  const next = value == null || value === '' ? '' : String(value)
+  const original = String(text ?? '')
+  const tokens = original.match(/[^\r\n]*(?:\r\n|\n|$)/g) ?? []
+  if (tokens.at(-1) === '') tokens.pop()
+  let end = tokens.length
+  for (let i = 0; i < tokens.length; i++) if (/^##\s*(.+?)\s*(?:\r?\n)?$/.test(tokens[i])) { end = i; break }
+  const found = []
+  let lastMeta = -1, title = -1
+  for (let i = 0; i < end; i++) {
+    const line = tokens[i].replace(/\r?\n$/, '')
+    if (/^#\s+(.+)$/.test(line)) { title = i; continue }
+    const meta = META_LINE.exec(line)
+    if (!meta) continue
+    lastMeta = i
+    if (meta[1].trim() === key) found.push(i)
+  }
+  if (found.length > 1) return null
+  if (found.length === 1) {
+    const raw = tokens[found[0]]
+    const ending = raw.endsWith('\r\n') ? '\r\n' : raw.endsWith('\n') ? '\n' : ''
+    if (!next) { tokens.splice(found[0], 1); return tokens.join('') }
+    const line = raw.slice(0, raw.length - ending.length)
+    const prefix = line.match(/^>\s*\*\*[^*]+\*\*\s*[:：]\s*/)?.[0] ?? '> **' + key + '**：'
+    tokens[found[0]] = prefix + next + ending
+    return tokens.join('')
+  }
+  if (Object.prototype.hasOwnProperty.call(known, key) && known[key] !== undefined) return null
+  if (!next) return original
+  const eol = original.includes('\r\n') ? '\r\n' : '\n'
+  const line = '> **' + key + '**：' + next
+  if (lastMeta >= 0) {
+    const previous = tokens[lastMeta]
+    tokens.splice(lastMeta + 1, 0, /\r?\n$/.test(previous) ? line + eol : eol + line)
+    return tokens.join('')
+  }
+  if (title < 0) return null
+  let at = title + 1
+  if (tokens[at] !== undefined && tokens[at].trim() === '') at++
+  if (!/\r?\n$/.test(tokens[title])) tokens[title] += eol
+  tokens.splice(at, 0, line + eol, eol)
+  return tokens.join('')
+}
+
+// Change only the type line; keep the author's metadata order and body bytes.
+export function setPrimaryTypeHeader(text, value) {
+  return setMetaHeader(text, '主类型', value)
+  validateType(value)
+  const next = value == null || value === '' ? '' : String(value)
+  const original = String(text ?? '')
+  const tokens = original.match(/[^\r\n]*(?:\r\n|\n|$)/g) ?? []
+  if (tokens.at(-1) === '') tokens.pop()
+  let end = tokens.length
+  for (let i = 0; i < tokens.length; i++) if (/^##\s*(.+?)\s*(?:\r?\n)?$/.test(tokens[i])) { end = i; break }
+  let found = -1, lastMeta = -1, title = -1
+  for (let i = 0; i < end; i++) {
+    const line = tokens[i].replace(/\r?\n$/, '')
+    if (/^#\s+(.+)$/.test(line)) { title = i; continue }
+    if (!META_LINE.test(line)) continue
+    lastMeta = i
+    if (/^>\s*\*\*主类型\*\*\s*[:：]/.test(line)) { found = i; break }
+  }
+  if (found >= 0) {
+    const raw = tokens[found]
+    const ending = /\r?\n$/.test(raw) ? raw.slice(raw.length - (raw.endsWith('\r\n') ? 2 : 1)) : ''
+    if (!next) { tokens.splice(found, 1); return tokens.join('') }
+    const line = raw.slice(0, raw.length - ending.length)
+    const prefix = line.match(/^>\s*\*\*主类型\*\*\s*[:：]\s*/)?.[0] ?? '> **主类型**：'
+    tokens[found] = prefix + next + ending
+    return tokens.join('')
+  }
+  if (!next) return original
+  const eol = original.includes('\r\n') ? '\r\n' : '\n'
+  const line = `> **主类型**：${next}`
+  if (lastMeta >= 0) {
+    const previous = tokens[lastMeta]
+    tokens.splice(lastMeta + 1, 0, /\r?\n$/.test(previous) ? line + eol : eol + line)
+    return tokens.join('')
+  }
+  if (title < 0) return null
+  let at = title + 1
+  if (tokens[at] !== undefined && tokens[at].trim() === '') at++
+  if (!/\r?\n$/.test(tokens[title])) tokens[title] += eol
+  tokens.splice(at, 0, line + eol, eol)
+  return tokens.join('')
 }
 
 export function searchableText(card) {
