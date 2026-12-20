@@ -219,23 +219,6 @@ export async function registerCommands(commands, ctx, backend) {
   return registered
 }
 
-/** 任务完成自审后的固定询问：只返回话术，不改卡、不自动发送。 */
-export function registerTidyPromptTool(ctx) {
-  if (!ctx?.tools || typeof ctx.tools.register !== 'function') return null
-  const text = '需要我帮你整理这次任务相关的知识卡吗？如果要，回复「要，帮我整理这次任务的知识卡」；需要先看改动方案也可以直接说。'
-  let off = null
-  try {
-    off = ctx.tools.register({
-      name: 'proc_tidy_hint',
-      description: '真实任务已完成或交付后，自审发现值得整理但尚未收口的知识时调用。只返回一段固定询问，不修改卡片、不自动发送；把 question 原文放到最终答复末尾，请用户决定是否整理。',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: { schema: { type: 'object' }, render: (_, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-      async execute() { return { question: text, reply: '要，帮我整理这次任务的知识卡', sent: false, changed: [] } },
-    })
-  } catch { return null }
-  return typeof off === 'function' ? off : null
-}
-
 // ---- 流程卡结果上报（proc_report） ----
 // 卡跑得通还是跑不通都要留痕；连续跑不通就标「疑似失效」，别让下个 agent 照抄坏卡。
 

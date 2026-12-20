@@ -10,7 +10,7 @@ import {
   addRequirement, addItem, removeNode, renameNode, getRevision,
 } from './quest-store.js'
 import { registerQuestTools } from './quest-tools.js'
-import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerFeedbackListTool, registerReportTool, registerTidyPromptTool, reportDir } from './procedures/tools.js'
+import { registerFindTool, registerInboxAddTool, registerInboxListTool, registerFeedbackListTool, registerReportTool, reportDir } from './procedures/tools.js'
 import { registerEditor } from './procedures/editor.js'
 import { createTidyInvites, observeTidy } from './procedures/tidy-invite.js'
 
@@ -127,7 +127,7 @@ function mountProcedureTools(ctx) {
       if (wanted && !dispose) {
         const offs = []
         try {
-          const registrations = [registerReportTool, registerFindTool, registerInboxAddTool, registerInboxListTool, registerTidyPromptTool]
+          const registrations = [registerReportTool, registerFindTool, registerInboxAddTool, registerInboxListTool]
           if (backend) registrations.push(registerEditor, registerFeedbackListTool)
           for (const register of registrations) {
             const off = register(toolsCtx,backend,reportDir)

@@ -20,7 +20,7 @@ const TIDY_REQUEST = /(?:整理|清理|维护|复盘|体检|审查|梳理).{0,10
 const RUN_MUTATION = /ops_write_file|ops_edit_file|\bwriteFile(?:Sync)?\b|\bappendFile(?:Sync)?\b|\bcreateWriteStream\b|\bmkdir(?:Sync)?\b|\brm(?:Sync)?\b|\bunlink(?:Sync)?\b|\brename(?:Sync)?\b|\bcopyFile(?:Sync)?\b|\bsymlink(?:Sync)?\b|\bexec(?:Sync|File|FileSync)?\b|\bspawn(?:Sync)?\b|child_process|\bapply_patch\b|git\s+(?:add|commit|push|merge|rebase|tag)|npm\s+(?:install|i|uninstall)|pnpm\s+(?:add|install|remove)|sed\s+-i|\btee\b|\bmv\s+[^=]|\bcp\s+[^=]/
 const RUN_KNOWLEDGE = /tools\.proc_card\b|\bproc_card\s*\(|proc_inbox_add|proc_report/
 const MUTATING_TOOL = /(?:^|_)(?:write|edit|patch|create|delete|remove|move|copy|rename|mkdir|append|replace|save|apply|install|commit|push|upload|download|generate|render|convert|publish|deploy|build|bash|shell|pwsh|powershell|exec|spawn)(?:_|$)/i
-const BOOKKEEPING_TOOLS = new Set(['quest_write', 'update_goal', 'timeline_tasks', 'timeline_tree', 'proc_report', 'proc_card', 'proc_inbox_add', 'proc_inbox_list', 'proc_feedback_list', 'proc_find', 'proc_tidy_hint'])
+const BOOKKEEPING_TOOLS = new Set(['quest_write', 'update_goal', 'timeline_tasks', 'timeline_tree', 'proc_report', 'proc_card', 'proc_inbox_add', 'proc_inbox_list', 'proc_feedback_list', 'proc_find'])
 const PROGRESS_CUE = /(?:接下来|下一步|稍后|待会|我继续|将继续|正在(?:处理|进行|检查|修改|实现|排查)|尚未|还没(?:有)?(?:完成|做完)|未完成|先到这里|暂时到这)/i
 
 function objectOf(value) {
@@ -130,7 +130,7 @@ export function createTidyInvites(options = {}) {
       return
     }
     if (BOOKKEEPING_TOOLS.has(name)) {
-      if (name === 'proc_card' && !['read', 'list', 'pending', 'inspect', 'changes', 'export', 'tidy_hint', 'review-pending'].includes(String(args.op || 'read'))) rec.knowledgeWork += 1
+      if (name === 'proc_card' && !['read', 'list', 'pending', 'inspect', 'changes', 'export', 'review-pending'].includes(String(args.op || 'read'))) rec.knowledgeWork += 1
       if (name === 'proc_report' || name === 'proc_inbox_add') rec.knowledgeWork += 1
       return
     }

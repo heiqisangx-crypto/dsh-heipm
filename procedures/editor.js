@@ -121,7 +121,6 @@ export function createEditor(db, notes, hooks = {}) {
     if (op === 'pending' || op === 'review-pending' || op === 'inspect' || op === 'publish' || op === 'reject') {
       return review(project, op === 'review-pending' ? { ...input, op: 'pending' } : input)
     }
-    if (op === 'tidy_hint') return { question:'需要我帮你整理这次任务相关的知识卡吗？如果要，回复「要，帮我整理这次任务的知识卡」；需要先看改动方案也可以直接说。', reply:'要，帮我整理这次任务的知识卡', sent:false, changed:[] }
     if (op === 'list') return listCards(input)
     if (op === 'read') return readCard(input)
     if (op === 'references') return referenceReport(input)
@@ -391,9 +390,9 @@ export function createEditor(db, notes, hooks = {}) {
 export function registerEditor(ctx,backend,projectOf) {
   return ctx.tools.register({
     name:'proc_card',
-    description:'Read or edit shared cards. read accepts name or id and returns that card open feedback; add maintenance:true when reading only to maintain, audit, dedupe or backfill types so the read stays out of adoption stats and pending reports. Use op:list with offset/limit to enumerate all shared cards as summaries without direct database access. Use op:references (optional name) to list a card inline `引用` fields, find backlinks, and check broken/renamed/disabled references and cycles. Use op:tidy_hint after finishing a real task when follow-up curation is worth offering: it only returns a fixed question for the user, never edits cards or sends a message. patch edits selected fields with a diff receipt (append/remove/set); save rewrites the whole card; set changes one field. create/update need a complete card body. feedbackSeqs archives several pit/cardfix tickets in the same save. review-pending lists private imported cards (old name pending is kept as an alias).',
+    description:'Read or edit shared cards. read accepts name or id and returns that card open feedback; add maintenance:true when reading only to maintain, audit, dedupe or backfill types so the read stays out of adoption stats and pending reports. Use op:list with offset/limit to enumerate all shared cards as summaries without direct database access. Use op:references (optional name) to list a card inline `引用` fields, find backlinks, and check broken/renamed/disabled references and cycles. patch edits selected fields with a diff receipt (append/remove/set); save rewrites the whole card; set changes one field. create/update need a complete card body. feedbackSeqs archives several pit/cardfix tickets in the same save. review-pending lists private imported cards (old name pending is kept as an alias).',
     parameters:{type:'object',additionalProperties:false,required:['op'],properties:{
-      op:{type:'string',enum:['list','tidy_hint','read','references','create','update','set','save','patch','review-pending','pending','inspect','publish','reject','export','changes','apply']},
+      op:{type:'string',enum:['list','read','references','create','update','set','save','patch','review-pending','pending','inspect','publish','reject','export','changes','apply']},
       reason:{type:'string',description:'reject 时可写拒绝原因'},
       card:{type:'object',description:'meta.主类型 可单选流程、操作、排障、验证、约束、说明，标题无需前缀。save 的整卡字段：title/summary/meta/triggers/anchors/steps/checks/antipatterns/notes'},
       dir:{type:'string',description:'export/changes/apply 的导出目录绝对路径'},

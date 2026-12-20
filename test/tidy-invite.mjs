@@ -1,5 +1,6 @@
 // 完成整理邀请：只对可信完成信号放行，同意/拒绝都不直接改卡。
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createTidyInvites, observeTidy, looksFinal, tidyAcceptText } from '../procedures/tidy-invite.js'
 
 function setup(options = {}) {
@@ -195,6 +196,13 @@ test('auto reply authorizes self-directed tidy and reporting within the workspac
   assert.equal(explicit.includes('先只读盘点'), false); assert.equal(explicit.includes('未经我明确确认'), false)
   const fallback = tidyAcceptText({})
   assert.match(fallback, /本次任务完成提醒/); assert.ok(fallback.includes('`当前工作区`'))
+})
+test('manual tidy prompt is retired; completion invite carries curation', () => {
+  const root = new URL('../', import.meta.url)
+  for (const file of ['procedures/compact.md', 'procedures/SKILL.md', 'procedures/prompt.md', 'procedures/editor.js', 'procedures/tools.js', 'index.js']) {
+    const source = readFileSync(new URL(file, root), 'utf8')
+    assert.equal(/tidy_hint|registerTidyPromptTool|需要我帮你整理这次任务相关的知识卡吗/.test(source), false, file + ' still carries the retired manual prompt')
+  }
 })
 test('plain final-message heuristic', () => {
   assert.equal(looksFinal('已完成修改，测试通过。'), true); assert.equal(looksFinal('OK'), true)
