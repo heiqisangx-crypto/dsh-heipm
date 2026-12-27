@@ -138,7 +138,7 @@ truthy('disclosure row is the expand control', t.HOST_CONTRACT.rowDisclosure ===
 truthy('tool rows are recognised by data-tool/data-sample', t.HOST_CONTRACT.rowTool.includes('[data-tool]') && t.HOST_CONTRACT.rowTool.includes('[data-sample]'))
 truthy('flow column is addressed by its slot', t.HOST_CONTRACT.chatFlow === '[data-slot="conversation.chat.flow"]')
 
-truthy('the shelf is started by the markdown effect', SOURCE.includes('stopShelf = createProcessShelf()'))
+truthy('the shelf is started by the markdown effect', SOURCE.includes('stopShelf = watchProcessShelf(ctx.configForms.get(\'ui-chat\'))'))
 truthy('the shelf has a kill switch', PROCESS_SOURCE.includes("uiFeatureDisabled('process-shelf')"))
 
 truthy('docs list the flow row selector', DOC.includes('[data-chat-flow-key]'))
@@ -418,4 +418,33 @@ prompt.textContent = '系统提示词更新 · tools:sdk'
 addRow('after')
 const response = addRow('response', 'assistant-step')
 response.setAttribute('data-chat-group-part', 'response')
+let value, listener
+const unwatch = t.watchProcessShelf({
+  getSnapshot: () => ({ value }),
+  subscribe(fn) { listener = fn; return () => { listener = null } },
+})
+function mode(transcriptView) { value = { transcriptView }; listener() }
+const steps = () => flow.querySelectorAll('.hm-proc-step')
+assert.equal(steps().length, 0)
+for (const name of ['compact', 'standard', 'detailed', 'expanded', 'unknown']) {
+  mode(name)
+  assert.equal(steps().length, 0)
+  assert.equal(flow.querySelectorAll('.hm-proc-row').length, 0)
+  mode('verbose')
+  mode('verbose')
+  assert.equal(steps().length, 3)
+  assert.equal(steps()[0].parentNode, steps()[2].parentNode)
+  assert.equal(response.classList.contains('hm-proc-row'), false)
+  steps()[1].click()
+  assert.ok(prompt.classList.contains('hm-proc-active'))
+  mode(name)
+  assert.equal(prompt.classList.contains('hm-proc-active'), false)
+  assert.equal(steps().length, 0)
+}
+mode('verbose')
+unwatch()
+assert.equal(listener, null)
+assert.equal(steps().length, 0)
+ok('only verbose groups system prompts with adjacent tools and restores native rows on exit')
+
 if (failed) process.exitCode = 1

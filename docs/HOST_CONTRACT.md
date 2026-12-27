@@ -19,6 +19,7 @@
 | 主面板 / 侧栏入口 | `sidebar.panellist`、`main` 槽位 | Slot | 0.2.1-rc.3 | 不注册入口 |
 | 任务清单样式 | `.pm-quest-*`（自有 class） | 自有 DOM | 0.2.1-rc.3 | 不影响宿主 |
 | Markdown 表格 | `.cv-table`、`[class*="_tableScroll"]`、`[class*="_tableFill"]` | DOM class | 0.2.1-rc.3 | 不改表格 |
+| 过程收纳（模式） | `configForms.get("ui-chat")` 订阅 `transcriptView`，仅 `verbose` 启用 | Service | 0.4.0-rc.1 | 保留原生步骤 |
 | 过程收纳（系统提示词更新） | `data-chat-flow-kind="system-prompt"` | DOM `data-*` | 0.4.0-rc.1 | 保留原生行 |
 | 过程收纳（图标条） | `[data-slot="conversation.chat.flow"]` | DOM `data-*` | 0.2.2-rc.1（静态核对） | 不挂载 |
 | 过程收纳（图标条） | 行：`[data-chat-flow-key][data-chat-flow-kind]`、`data-chat-group-part` | DOM `data-*` | 0.2.2-rc.1（静态核对） | 不挂载 |

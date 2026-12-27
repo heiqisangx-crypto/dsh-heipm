@@ -1345,7 +1345,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function createUiBeautifyStyling() {
+    function createUiBeautifyStyling(ctx) {
       if (typeof document === 'undefined' || !document.head) return null
       const css = uiBeautifyScopeCss(UI_BEAUTIFY_CSS + '\n' + CONTEXT_INJECTION_CSS)
       const canObserve = typeof MutationObserver === 'function'
@@ -1386,7 +1386,7 @@ window.__ModuleLoader__.load({
       decorateUiBeautifyTables(document)
       let stopShelf = () => {}
       try {
-        stopShelf = createProcessShelf()
+        stopShelf = watchProcessShelf(ctx.configForms.get('ui-chat'))
       } catch (error) {
         if (typeof console !== 'undefined') console.error('[heipm-ui-beautify] process shelf failed', error)
       }
@@ -1403,7 +1403,7 @@ window.__ModuleLoader__.load({
     }
 
     /* 开关是一问一答：开着就确保装好，关着就撤干净，两种状态来回切都不用刷新页面。 */
-    function startUiBeautifyStyling() {
+    function startUiBeautifyStyling(ctx) {
       if (typeof document === 'undefined' || !document.head) return () => {}
       let dispose = null
       let stopped = false
@@ -1419,7 +1419,7 @@ window.__ModuleLoader__.load({
         }
         if (!dispose) {
           try {
-            dispose = createUiBeautifyStyling()
+            dispose = createUiBeautifyStyling(ctx)
           } catch (error) {
             if (typeof console !== 'undefined') console.error('[heipm-ui-beautify] styling failed', error)
           }
@@ -1454,6 +1454,25 @@ window.__ModuleLoader__.load({
         return ProcessShelf
       })
       .catch(error => { console.warn('heipm: process chunk failed', error); return null })
+
+    /* 与宿主工作步骤展示同步；未加载、旧版 expanded 及未知值都保留原生布局。 */
+    function watchProcessShelf(settings) {
+      let dispose = null
+      const sync = () => {
+        const verbose = settings.getSnapshot().value?.transcriptView === 'verbose'
+        if (verbose && !dispose) dispose = createProcessShelf()
+        if (!verbose && dispose) {
+          dispose()
+          dispose = null
+        }
+      }
+      const unsubscribe = settings.subscribe(sync)
+      sync()
+      return () => {
+        unsubscribe()
+        dispose?.()
+      }
+    }
 
     function createProcessShelf() {
       if (ProcessShelf) return ProcessShelf.createProcessShelf()
@@ -2805,7 +2824,7 @@ window.__ModuleLoader__.load({
         locale: NS,
         inject: () => ({ t }),
       }, HeipmStyleSection)), 'dsh-heipm: heipm style settings')
-      ctx.effect(startUiBeautifyStyling, 'dsh-heipm: session ui beautify')
+      ctx.effect(() => startUiBeautifyStyling(ctx), 'dsh-heipm: session ui beautify')
       ctx.effect(() => () => {
         for (const dispose of disposers) {
           try { dispose() } catch {}
@@ -2830,7 +2849,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'uiConversation'],
+      inject: ['slots', 'locale', 'uiConversation', 'configForms'],
       apply,
       __test: {
         HOST_CONTRACT,
@@ -2841,6 +2860,7 @@ window.__ModuleLoader__.load({
         get planProcessGroups() { return ProcessShelf && ProcessShelf.planProcessGroups },
         get pickFollowIndex() { return ProcessShelf && ProcessShelf.pickFollowIndex },
         createProcessShelf,
+        watchProcessShelf,
         get PROCESS_SHELF_CSS() { return ProcessShelf && ProcessShelf.PROCESS_SHELF_CSS },
         processShelfReady,
         normalizeTheme,
