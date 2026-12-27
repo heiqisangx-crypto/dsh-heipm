@@ -127,8 +127,8 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 当前源码包版本是 **`1.1.0`**，最新 GitHub 预览标签为 **`1.1.0-rc1`**。要求：
 
 - Node.js `^22.19 || >=24`
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`
-- Cordis `~4.1.0 || ~4.2.0`（可选 peer，由宿主提供）
+- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`
+- Cordis `~4.1.0 || ~4.2.0 || ~4.3.0`（可选 peer，由宿主提供）
 
 ### 从 npm 安装
 
@@ -253,7 +253,7 @@ test/                     零依赖测试
 
 ## 兼容性
 
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`，Cordis `~4.1.0 || ~4.2.0`，Node `^22.19 || >=24`；自行安装 Node 时还要满足宿主要求。
+- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`，Cordis `~4.1.0 || ~4.2.0 || ~4.3.0`，Node `^22.19 || >=24`；自行安装 Node 时还要满足宿主要求。
 - 客户端界面依赖宿主提供的 `slots`、`locale`、`workspaces` 服务；样式设置页依赖 `settings.section` 槽位；工作区右键菜单依赖侧边栏工作区行的 `data-row-key`。过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
 - 宿主契约缺失时失败关闭。所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)，升级 DSH 后按文档逐项核对。
 - 个别 UI 特性异常时可一键降级，刷新后回到宿主原生行为：

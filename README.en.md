@@ -126,8 +126,8 @@ Captured from the real running DSH app, cropped to the plugin surface; other wor
 The current source package is **`1.1.0`** and the latest GitHub prerelease tag is **`1.1.0-rc1`**. Requirements:
 
 - Node.js `^22.19 || >=24`
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`
-- Cordis `~4.1.0 || ~4.2.0` (optional peer, provided by the host)
+- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`
+- Cordis `~4.1.0 || ~4.2.0 || ~4.3.0` (optional peer, provided by the host)
 
 ### Install from npm
 
@@ -252,7 +252,7 @@ test/                    Zero-dependency tests
 
 ## Compatibility
 
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`, Cordis `~4.1.0 || ~4.2.0` and Node `^22.19 || >=24`. If you install Node yourself, it must also satisfy the host's requirements.
+- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`, Cordis `~4.1.0 || ~4.2.0 || ~4.3.0` and Node `^22.19 || >=24`. If you install Node yourself, it must also satisfy the host's requirements.
 - Client UI depends on host services `slots`, `locale` and `workspaces`; style settings use the `settings.section` slot; the workspace menu relies on sidebar workspace rows' `data-row-key`. The process shelf relies on semantic conversation attributes (`data-chat-flow-kind`, `data-chat-group-part`, `data-variant="think"`, `data-tool`, `data-disclosure-row`) rather than CSS Module hashed class names.
 - When a host contract is missing the plugin fails closed. All fragile dependencies are centralised in `HOST_CONTRACT` in `client.js` and [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md); check that document item by item when upgrading DSH.
 - If a UI feature misbehaves, opt out with one line and refresh to restore native host behaviour:
