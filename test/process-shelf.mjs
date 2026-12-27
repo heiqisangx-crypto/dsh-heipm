@@ -410,4 +410,12 @@ assert.ok(t.PROCESS_SHELF_CSS.includes('[data-program-call] [data-hm-proc-headin
 ok('a batch call shows a ×N badge, follows host icon changes, and hides its duplicate header')
 stopBatch()
 
+// No context-injection marker: the host renders system prompt updates as disclosure rows.
+for (const child of [...flow.children]) child.remove()
+addRow('before')
+const prompt = addRow('prompt', 'system-prompt')
+prompt.textContent = '系统提示词更新 · tools:sdk'
+addRow('after')
+const response = addRow('response', 'assistant-step')
+response.setAttribute('data-chat-group-part', 'response')
 if (failed) process.exitCode = 1

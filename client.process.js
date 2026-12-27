@@ -69,7 +69,7 @@ window.__ModuleLoader__.load({
     const kind = row && row.kind
     /* turn-process 是宿主自己的「已折叠 N 行」摘要按钮，不是一步：藏掉，但不给图标。 */
     if (kind === 'turn-process') return 'skip'
-    if (kind === 'tool-call') return 'process'
+    if (kind === 'tool-call' || kind === 'system-prompt') return 'process'
     /* 上下文注入是「系统塞进来的上下文」，和工具调用一样属于过程，不该占正文。 */
     if (row && row.isContextInjection) return 'process'
     if (kind === 'assistant-step') {
