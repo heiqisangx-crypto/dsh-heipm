@@ -118,10 +118,10 @@ Captured from the real running DSH app, cropped to the plugin surface; other wor
 
 ## Installation
 
-The current source package is **`1.1.0`** and the latest GitHub prerelease tag is **`1.1.0-rc1`**. Requirements:
+Source version **`1.2.0`** supports DSH from `0.4.0-rc.1` through `0.5.0`, inclusive. Requirements:
 
 - Node.js `^22.19 || >=24`
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`
+- DSH `>=0.4.0-rc.1 <=0.5.0`
 - Cordis `~4.1.0 || ~4.2.0 || ~4.3.0` (optional peer, provided by the host)
 
 ### Install from npm
@@ -131,12 +131,12 @@ dsh plugin --profile desktop add dsh-heipm
 ```
 
 > [!WARNING]
-> The npm registry's `latest` tag may lag behind current source and GitHub prereleases. As of `1.1.0-rc1`, npm's latest is still the older `0.22.0` and does not include the 1.x quest-list, experience-flow or Feedback Center changes. To try this release, install the GitHub tag below or link the local checkout.
+> npm’s `latest` may lag behind the source. The command below installs the latest code from `main`, not a pinned release.
 
-### Pin 1.1.0-rc1 from GitHub
+### Install from the GitHub main branch
 
 ```bash
-dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-rc1
+dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#main
 ```
 
 You can also download the source zip for the tag from [Releases](https://github.com/heiqisangx-crypto/dsh-heipm/releases), extract it and link it locally as described below.
@@ -245,7 +245,7 @@ test/                    Zero-dependency tests
 
 ## Compatibility
 
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`, Cordis `~4.1.0 || ~4.2.0 || ~4.3.0` and Node `^22.19 || >=24`. If you install Node yourself, it must also satisfy the host's requirements.
+- DSH `>=0.4.0-rc.1 <=0.5.0`, Cordis `~4.1.0 || ~4.2.0 || ~4.3.0` and Node `^22.19 || >=24`. If you install Node yourself, it must also satisfy the host's requirements.
 - Client UI depends on host services `slots` and `locale`; style settings use the `settings.section` slot. The process shelf relies on semantic conversation attributes (`data-chat-flow-kind`, `data-chat-group-part`, `data-variant="think"`, `data-tool`, `data-disclosure-row`) rather than CSS Module hashed class names.
 - When a host contract is missing the plugin fails closed. All fragile dependencies are centralised in `HOST_CONTRACT` in `client.js` and [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md); check that document item by item when upgrading DSH.
 - If a UI feature misbehaves, opt out with one line and refresh to restore native host behaviour:

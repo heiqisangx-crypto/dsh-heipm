@@ -119,10 +119,10 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 
 ## 安装
 
-当前源码包版本是 **`1.1.0`**，最新 GitHub 预览标签为 **`1.1.0-rc1`**。要求：
+当前源码包版本为 **`1.2.0`**。支持从 `0.4.0-rc.1` 到 `0.5.0` 的 DSH 版本（含两端）。环境要求：
 
 - Node.js `^22.19 || >=24`
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`
+- DSH `>=0.4.0-rc.1 <=0.5.0`
 - Cordis `~4.1.0 || ~4.2.0 || ~4.3.0`（可选 peer，由宿主提供）
 
 ### 从 npm 安装
@@ -132,12 +132,12 @@ dsh plugin --profile desktop add dsh-heipm
 ```
 
 > [!WARNING]
-> npm 注册表的 `latest` 可能落后于当前源码和 GitHub 预览。截至 `1.1.0-rc1`，npm 上的最新版本仍是旧的 `0.22.0`，不包含 1.x 的任务清单、经验流程与反馈中心改动。要体验本版，请用下面的 GitHub 标签或本地链接安装。
+> npm 的 `latest` 可能落后于源码。以下命令安装 `main` 分支的最新代码，不固定到某个发布标签。
 
-### 从 GitHub 固定到 1.1.0-rc1
+### 从 GitHub 安装主分支
 
 ```bash
-dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-rc1
+dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#main
 ```
 
 也可以从 [Releases](https://github.com/heiqisangx-crypto/dsh-heipm/releases) 下载对应标签的源码 zip，解压后按本地开发方式接入。
@@ -246,7 +246,7 @@ test/                     零依赖测试
 
 ## 兼容性
 
-- DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`，Cordis `~4.1.0 || ~4.2.0 || ~4.3.0`，Node `^22.19 || >=24`；自行安装 Node 时还要满足宿主要求。
+- DSH `>=0.4.0-rc.1 <=0.5.0`，Cordis `~4.1.0 || ~4.2.0 || ~4.3.0`，Node `^22.19 || >=24`；自行安装 Node 时还要满足宿主要求。
 - 客户端界面依赖宿主提供的 `slots`、`locale` 服务；样式设置页依赖 `settings.section` 槽位。过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
 - 宿主契约缺失时失败关闭。所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)，升级 DSH 后按文档逐项核对。
 - 个别 UI 特性异常时可一键降级，刷新后回到宿主原生行为：
