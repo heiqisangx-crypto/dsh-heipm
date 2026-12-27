@@ -45,7 +45,6 @@ function reactStub() {
 const chunkSources = {
   './client.process.js': fs.readFileSync(new URL('../client.process.js', import.meta.url), 'utf8'),
   './client.settings.js': fs.readFileSync(new URL('../client.settings.js', import.meta.url), 'utf8'),
-  './client.workspace.js': fs.readFileSync(new URL('../client.workspace.js', import.meta.url), 'utf8'),
 }
 function loadChunk(spec) {
   const file = spec.replace('./', '')

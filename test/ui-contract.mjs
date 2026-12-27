@@ -1,6 +1,4 @@
-// Contract checks for the client's fragile host selectors and the UI kill switch.
-// These assertions are the canary: when DSH changes the workspace row markup,
-// this test should be the first thing that fails.
+// Workspace context menus belong to DSH; the process shelf retains its kill switch.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -52,18 +50,9 @@ function equal(name, actual, expected) {
   console.error(`FAIL ${name}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
 }
 
-equal('workspace rows are addressed by data-row-key', t.HOST_CONTRACT.workspaceRow, '[data-row-key^="workspace:"]')
-equal('workspace title selector stays scoped to projectText',
-  t.HOST_CONTRACT.workspaceTitle.includes('projectText') && t.HOST_CONTRACT.workspaceTitle.includes('title'), true)
+equal('client leaves workspace context menus to the host', t.HOST_CONTRACT.workspaceRow, undefined)
 
-let seen = ''
-const row = { getAttribute: () => 'workspace:p1' }
-const target = { closest: selector => { seen = selector; return row } }
-const resolvedId = t.workspaceRowId(target)
-equal('row lookup goes through the host contract', resolvedId, 'p1')
-equal('row lookup passes the contract selector to closest', seen, t.HOST_CONTRACT.workspaceRow)
-
-equal('kill switch is off when storage is absent', t.uiFeatureDisabled('workspace-menu'), false)
+equal('kill switch is off when storage is absent', t.uiFeatureDisabled('process-shelf'), false)
 
 const storage = {
   value: null,
@@ -73,16 +62,16 @@ const storage = {
 }
 sandbox.window.localStorage = storage
 
-storage.value = JSON.stringify(['workspace-menu'])
-equal('kill switch disables a listed feature', t.uiFeatureDisabled('workspace-menu'), true)
+storage.value = JSON.stringify(['process-shelf'])
+equal('kill switch disables a listed feature', t.uiFeatureDisabled('process-shelf'), true)
 storage.value = JSON.stringify(['other-feature'])
-equal('kill switch leaves unlisted features alone', t.uiFeatureDisabled('workspace-menu'), false)
+equal('kill switch leaves unlisted features alone', t.uiFeatureDisabled('process-shelf'), false)
 storage.value = '{not json'
-equal('kill switch ignores malformed storage', t.uiFeatureDisabled('workspace-menu'), false)
+equal('kill switch ignores malformed storage', t.uiFeatureDisabled('process-shelf'), false)
 storage.value = '{}'
-equal('kill switch ignores non-array storage', t.uiFeatureDisabled('workspace-menu'), false)
+equal('kill switch ignores non-array storage', t.uiFeatureDisabled('process-shelf'), false)
 
 sandbox.window.localStorage = { getItem() { throw new Error('denied') }, setItem() {}, removeItem() {} }
-equal('kill switch survives storage failures', t.uiFeatureDisabled('workspace-menu'), false)
+equal('kill switch survives storage failures', t.uiFeatureDisabled('process-shelf'), false)
 
 process.exit(failed ? 1 : 0)

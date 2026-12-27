@@ -90,7 +90,7 @@ truthy('markdown table hover uses the accent', STYLES.includes('--hm-table-hover
 truthy('markdown table radius uses the shared radius', STYLES.includes('border-radius: var(--hm-radius, 10px);'))
 truthy('inline process panel uses the panel colour', /\.hm-proc-(active|toolbar)[^{]*\{[^}]*var\(--hm-panel, #1b1f26\)/.test(PROCESS_SOURCE))
 truthy('process shelf icons use the accent', PROCESS_SOURCE.includes('color:var(--hm-accent, #ff9f43)'))
-truthy('workspace menu accent follows the theme', SOURCE.includes('--pm-ctx-accent: var(--hm-accent, #d9730d);'))
+truthy('the client no longer loads a workspace context menu', !SOURCE.includes('client.workspace.js') && !SOURCE.includes('--pm-ctx-accent'))
 truthy('the selected-row text colour derives from the accent', SOURCE.includes('--pm-accent-strong: color-mix(in srgb, var(--hm-accent, #d9730d) 78%, #000);'))
 truthy('every colour row explains its scope', SOURCE.includes("'style.accentHint': '影响：选中行、按钮、hover、表格悬停、过程图标'"))
 truthy('the page renders a live preview of the scope', SOURCE.includes("'style.preview': '这些颜色作用范围的实时预览'") && SETTINGS_SOURCE.includes("className: 'pm-style-preview'"))

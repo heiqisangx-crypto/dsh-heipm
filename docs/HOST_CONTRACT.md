@@ -16,10 +16,6 @@
 
 | 特性 | 依赖 | 类型 | 首次验证 | 缺失时 |
 | --- | --- | --- | --- | --- |
-| 工作区右键菜单 | `[data-row-key^="workspace:"]` | DOM `data-*` | 0.2.1-rc.3 | 不弹菜单 |
-| 工作区右键菜单 | `workspaces` 客户端服务 | Service | 0.2.1-rc.3 | 不装监听 |
-| 工作区右键菜单 | `[class*="projectText"] [class*="title"]` | DOM class | 0.2.1-rc.3 | 退回 `workspaces` 快照标题 |
-| 打开项目根目录 | 服务端 `workspaceRegistry.list()` + `/dsh-heipm/api` 的 `open-folder` | Service | 0.2.1-rc.5 | 菜单项提示打开失败 |
 | 主面板 / 侧栏入口 | `sidebar.panellist`、`main` 槽位 | Slot | 0.2.1-rc.3 | 不注册入口 |
 | 任务清单样式 | `.pm-quest-*`（自有 class） | 自有 DOM | 0.2.1-rc.3 | 不影响宿主 |
 | Markdown 表格 | `.cv-table`、`[class*="_tableScroll"]`、`[class*="_tableFill"]` | DOM class | 0.2.1-rc.3 | 不改表格 |
@@ -43,7 +39,6 @@ DSH 的 `client-modules` 加载器只接受**包根目录**下、文件名匹配
 client.procedures.js   ✅
 client.quest.js        ✅
 client.settings.js     ✅
-client.workspace.js    ✅
 client.process.js      ✅
 procedures/client.js   ❌ （目录 + 名字都不匹配）
 ```
@@ -67,7 +62,7 @@ window.__ModuleLoader__.load({
 浏览器控制台执行，然后刷新：
 
 ```js
-localStorage.setItem('dsh-heipm:ui:disabled:v1', JSON.stringify(['workspace-menu']))
+localStorage.setItem('dsh-heipm:ui:disabled:v1', JSON.stringify(['process-shelf']))
 ```
 
 恢复：
@@ -80,8 +75,8 @@ localStorage.removeItem('dsh-heipm:ui:disabled:v1')
 
 ## DSH 升级 checklist
 
-1. `cd D:/dsh-Workspace/dsh-heipm && npm test`，重点看 `test/ui-contract.mjs` 与 `test/workspace-menu.mjs`。
-2. 真实页面：右键工作区行，确认「打开项目根目录 / 重命名 / 删除工作区」出现，点「打开项目根目录」能拉起资源管理器。
+1. `cd D:/dsh-Workspace/dsh-heipm && npm test`，重点看 `test/ui-contract.mjs`。
+2. 右键工作区行，确认插件不拦截宿主菜单。
 3. 打开项目管理面板，确认侧栏入口、项目列表、任务清单正常。
 4. 逐项核对上面的依赖表；缺失的项按“缺失时”降级，或更新 `HOST_CONTRACT` + 本表。
 5. 更新 `package.json` 的 `engines.dsh` 与 README 的兼容性说明。
@@ -90,6 +85,6 @@ localStorage.removeItem('dsh-heipm:ui:disabled:v1')
 
 1. 先找 Slot / 服务；找到就只写注册代码。
 2. 找不到：把选择器加进 `HOST_CONTRACT`，并登记到本表。
-3. 在 `client.js` 的 `UI_FEATURES` 里加一项 `{ id, mount }`；`mount` 返回清理函数。
+3. 通过 `ctx.effect` 注册特性，返回清理函数。
 4. 给 `id` 加一条 kill switch 测试与文档。
 5. 保证：锚点不存在 → `mount` 返回空清理函数；抛错 → 只影响该特性。

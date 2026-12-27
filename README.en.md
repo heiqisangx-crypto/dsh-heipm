@@ -38,7 +38,6 @@ dsh-heipm is a project manager that runs inside DeepSeek Harness (DSH). Constrai
 | Constraints | View and edit each project's root `AGENTS.md` plus the DSH global and shared global `AGENTS.md`. Line-numbered editor, `Ctrl+S` save, revert, delete confirmation; saves carry a version, stale conflicts return 409, and the limit is 512 KB per file. |
 | Skills | Read-only scan of `.dsh/skills`, `skills/` and `.agents/skills`, showing name, front-matter description and source path. |
 | Auto refresh | While the panel is in the foreground it checks fingerprints about every 3 seconds. Clicking a section refreshes only that module; switching projects refreshes the whole project. External edits to constraints, skills, card store or quest database show up automatically; a constraint you are editing only shows a Reload notice and never overwrites your draft. |
-| Workspace context menu | Right-click a workspace row in the DSH sidebar for **Open project root / Rename / Delete workspace**. Rename only changes the display name; delete only unregisters the workspace from DSH and keeps its directory, files and sessions. |
 
 ### Quest list
 
@@ -103,7 +102,7 @@ Optional sub-plugin `dsh-heipm-procedures`, **off by default**. It turns proven 
 | Process shelf | Folds reasoning, tool calls and injected system context into an icon strip. Selecting an icon shows that step's original content **inline below**, open by default with no duplicate heading, keeping native controls. The detail box is about 20 lines tall and scrolls internally; previous, next and follow-current-step remain available, the shelf collapses when a turn ends and icons can reopen it. Elapsed time appears only for steps actually observed going from running to stopped; tool names and per-turn usage are optional, and reduced-motion settings are respected. |
 | Style settings | **heipm style** in the settings dialog: accent, panel background, card background, ink, secondary text, border colour and corner radius (0–24 px, default 10). Empty values follow host tokens; colours must be `#rrggbb`. Changes apply and preview immediately, are written after about 400 ms to `~/.dsh/dsh-heipm/theme.json` and shared by all windows. The settings page itself uses host tokens only, so custom colours never make it unreadable. |
 | Chinese thinking | Optional `dsh-heipm-thinking`, off by default and without options. When enabled it asks the model to think in Simplified Chinese through a system prompt section, a required runtime context, and a per-turn user reminder when the host supports it. Reply language still follows the user; actual results depend on the model. |
-| One-line UI fallback | If a UI feature misbehaves, disable only `workspace-menu` or `process-shelf` as shown under [Compatibility](#compatibility) and refresh back to native host behaviour. |
+| One-line UI fallback | If a UI feature misbehaves, disable only `process-shelf` as shown under [Compatibility](#compatibility) and refresh back to native host behaviour. |
 
 ## Screenshots
 
@@ -116,10 +115,6 @@ Captured from the real running DSH app, cropped to the plugin surface; other wor
 **Experience flow: global knowledge cards grouped by category, searchable, with legacy import, draft review and new-card actions**
 
 ![Experience flow](docs/assets/procedures.png)
-
-**Workspace context menu: open project root, rename, unregister workspace**
-
-<p align="center"><img src="docs/assets/workspace-menu.png" width="369" alt="Workspace context menu"></p>
 
 ## Installation
 
@@ -169,7 +164,7 @@ Sub-plugin defaults live in `cordis.patch.yml`:
 
 | Sub-plugin id | Default | What it provides |
 | --- | --- | --- |
-| `dsh-heipm` | on | Project manager panel: constraints, skills, experience-flow and quest-list entries, workspace menu, style settings and refresh logic |
+| `dsh-heipm` | on | Project manager panel: constraints, skills, experience-flow and quest-list entries, style settings and refresh logic |
 | `dsh-heipm-procedures` | off | Experience flow: global knowledge cards, Feedback Center, prompt injection, skill and `/proc-*` commands |
 | `dsh-heipm-quest-list` | on | Quest prompt, `quest-list` skill and `quest_read` / `quest_write` tools. When off, the panel hides its quest section and keeps the database on disk |
 | `dsh-heipm-ui-beautify` | off | UI beautification: table styling and the session process shelf |
@@ -213,7 +208,6 @@ The script preserves the old file and imports only into an empty `quest.db`. A n
 - Constraint and file reads/writes are restricted to candidate files and whitelisted paths of registered projects. Single-file edits are capped at 512 KB, saves carry a version and conflicts return 409.
 - Themes are written only to the global `~/.dsh/dsh-heipm/theme.json`; colours are validated and corner radius is clamped to 0–24 px.
 - Acceptance evidence images are served only from inside the project root, only `png / jpg / jpeg / gif / webp`, up to 16 MB each; SVG and path traversal are rejected.
-- Rename only changes the display name. Delete workspace only removes the DSH registration and deletes no directories, files or sessions.
 
 ## Development
 
@@ -224,7 +218,7 @@ npm test                  # full suite: 16 scripts
 npm run test:procedures   # experience-flow tests
 ```
 
-Coverage includes quest storage, migration, state derivation, batch and nested writes, agent tools, host routes, panel rendering, experience cards and Feedback Center, UI beautification, process shelf, style settings, workspace menu and fallback contracts. Publishing to npm runs `npm test` automatically through `prepublishOnly`.
+Coverage includes quest storage, migration, state derivation, batch and nested writes, agent tools, host routes, panel rendering, experience cards and Feedback Center, UI beautification, process shelf, style settings and fallback contracts. Publishing to npm runs `npm test` automatically through `prepublishOnly`.
 
 ```text
 index.js                 Host entry: panel API, sub-plugin switches, refresh and plugin mounting
@@ -232,7 +226,6 @@ client.js                Browser entry: project manager panel and shared styles
 client.procedures.js     Experience-flow client: cards, editor and Feedback Center
 client.quest.js          Quest client: task tree, evidence, tracking and layout
 client.settings.js       heipm style settings page
-client.workspace.js      Sidebar workspace context menu
 client.process.js        Process shelf: icon strip, inline details and animation
 procedures/              Experience-flow host sub-plugin: SQLite cards, feedback, prompts, tools, commands
 procedures/README.md     Feature and data reference (Chinese)
@@ -253,7 +246,7 @@ test/                    Zero-dependency tests
 ## Compatibility
 
 - DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`, Cordis `~4.1.0 || ~4.2.0 || ~4.3.0` and Node `^22.19 || >=24`. If you install Node yourself, it must also satisfy the host's requirements.
-- Client UI depends on host services `slots`, `locale` and `workspaces`; style settings use the `settings.section` slot; the workspace menu relies on sidebar workspace rows' `data-row-key`. The process shelf relies on semantic conversation attributes (`data-chat-flow-kind`, `data-chat-group-part`, `data-variant="think"`, `data-tool`, `data-disclosure-row`) rather than CSS Module hashed class names.
+- Client UI depends on host services `slots` and `locale`; style settings use the `settings.section` slot. The process shelf relies on semantic conversation attributes (`data-chat-flow-kind`, `data-chat-group-part`, `data-variant="think"`, `data-tool`, `data-disclosure-row`) rather than CSS Module hashed class names.
 - When a host contract is missing the plugin fails closed. All fragile dependencies are centralised in `HOST_CONTRACT` in `client.js` and [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md); check that document item by item when upgrading DSH.
 - If a UI feature misbehaves, opt out with one line and refresh to restore native host behaviour:
 
@@ -261,7 +254,7 @@ test/                    Zero-dependency tests
   localStorage.setItem('dsh-heipm:ui:disabled:v1', JSON.stringify(['process-shelf']))
   ```
 
-  Available ids: `workspace-menu` and `process-shelf`. They disable only the corresponding UI enhancement, not the sub-plugin.
+  `process-shelf` disables only the process shelf, not the sub-plugin.
 
 ## Credits
 

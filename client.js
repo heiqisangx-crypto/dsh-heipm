@@ -24,15 +24,15 @@ window.__ModuleLoader__.load({
       'style.previewSelect': 'Selected item',
       'style.previewButton': 'Button',
       'style.previewHead': 'Table head',
-      'style.previewPanel': 'Step / menu',
+      'style.previewPanel': 'Step',
       'style.previewMuted': 'Border & muted text',
       'style.accentHint': 'Selected rows, buttons, hover states, table hover, process icons',
-      'style.panelHint': 'Inline step details and workspace context menu background',
+      'style.panelHint': 'Inline step details background',
       'style.cardHint': 'Table header, "collapse table" button, card backgrounds',
       'style.inkHint': 'Panel body text, table cells, step titles',
       'style.dimHint': 'Secondary copy, paths, default icon colour',
       'style.lineHint': 'Borders, dividers, table rules',
-      'style.radiusHint': 'Tables, icon shelf, menu, buttons',
+      'style.radiusHint': 'Tables, icon shelf, buttons',
       'style.follow': 'Follow theme',
       'style.clear': 'Clear',
       'style.reset': 'Restore defaults',
@@ -92,24 +92,6 @@ window.__ModuleLoader__.load({
       'editor.unsavedHint': 'Press Ctrl+S to save',
       'confirm.discard': 'Discard unsaved changes?',
       'confirm.delete': 'Delete this constraint file? This cannot be undone.',
-      'ctx.open': 'Open project root',
-      'ctx.rename': 'Rename',
-      'ctx.delete': 'Delete workspace',
-      'ctx.renameTitle': 'Rename workspace',
-      'ctx.renameBody': 'The folder on disk does not move; only the display name changes.',
-      'ctx.renameLabel': 'Workspace name',
-      'ctx.deleteTitle': 'Delete workspace?',
-      'ctx.deleteBody': '"{name}" is removed from the list. Its folder and every session log stay on disk; its sessions move to Ungrouped.',
-      'ctx.unnamed': 'this workspace',
-      'ctx.confirm': 'Confirm',
-      'ctx.cancel': 'Cancel',
-      'ctx.deleteConfirm': 'Delete',
-      'ctx.working': 'Working…',
-      'ctx.error.blank': 'Enter a workspace name.',
-      'ctx.error.conflict': 'Another workspace already uses that name.',
-      'ctx.error.rename': 'Could not rename this workspace.',
-      'ctx.error.delete': 'Could not delete this workspace.',
-      'ctx.error.open': 'Could not open this project root.',
       'section.constraints.title': 'Constraints',
       'section.constraints.desc': 'AGENTS.md files that guide every session in this project.',
       'section.skills.title': 'Skills',
@@ -150,15 +132,15 @@ window.__ModuleLoader__.load({
       'style.previewSelect': '选中项',
       'style.previewButton': '按钮',
       'style.previewHead': '表格表头',
-      'style.previewPanel': '步骤 / 菜单',
+      'style.previewPanel': '步骤',
       'style.previewMuted': '边框与次要文字',
       'style.accentHint': '影响：选中行、按钮、hover、表格悬停、过程图标',
-      'style.panelHint': '影响：内嵌步骤详情、工作区右键菜单的底色',
+      'style.panelHint': '影响：内嵌步骤详情的底色',
       'style.cardHint': '影响：表格表头、「收起表格」按钮、卡片底',
       'style.inkHint': '影响：面板正文、表格单元格、步骤标题',
       'style.dimHint': '影响：次要说明、路径、图标默认色',
       'style.lineHint': '影响：边框、分隔线、表格横线',
-      'style.radiusHint': '影响：表格、图标条、菜单、按钮圆角',
+      'style.radiusHint': '影响：表格、图标条、按钮圆角',
       'style.follow': '跟随主题',
       'style.clear': '清除',
       'style.reset': '恢复默认',
@@ -218,24 +200,6 @@ window.__ModuleLoader__.load({
       'editor.unsavedHint': '按 Ctrl+S 保存',
       'confirm.discard': '放弃未保存的修改？',
       'confirm.delete': '删除这个约束文件？此操作不可撤销。',
-      'ctx.open': '打开项目根目录',
-      'ctx.rename': '重命名',
-      'ctx.delete': '删除工作区',
-      'ctx.renameTitle': '重命名工作区',
-      'ctx.renameBody': '磁盘上的目录不会移动，只修改显示名称。',
-      'ctx.renameLabel': '工作区名称',
-      'ctx.deleteTitle': '删除工作区？',
-      'ctx.deleteBody': '「{name}」会从列表中移除；目录和所有会话记录都会保留，其中的会话会移到「未分组」。',
-      'ctx.unnamed': '该工作区',
-      'ctx.confirm': '确认',
-      'ctx.cancel': '取消',
-      'ctx.deleteConfirm': '删除',
-      'ctx.working': '处理中…',
-      'ctx.error.blank': '请输入工作区名称。',
-      'ctx.error.conflict': '该名称已被其他工作区使用。',
-      'ctx.error.rename': '重命名失败，请重试。',
-      'ctx.error.delete': '删除失败，请重试。',
-      'ctx.error.open': '打开项目根目录失败，请重试。',
       'section.constraints.title': '约束',
       'section.constraints.desc': '指导该项目每个会话的 AGENTS.md 文件。',
       'section.skills.title': '技能',
@@ -1616,213 +1580,8 @@ window.__ModuleLoader__.load({
     }
 
 
-    /* ----- workspace context menu on the host sidebar ----- */
-
-    const WS_CTX_CSS = `
-      .pm-ctx,
-      .pm-ctx-overlay {
-        --pm-ctx-accent: var(--hm-accent, #d9730d);
-        --pm-ctx-accent-strong: color-mix(in srgb, var(--hm-accent, #d9730d) 78%, #000);
-        --pm-ctx-accent-soft: color-mix(in srgb, var(--hm-accent, #d9730d) 13%, transparent);
-        --pm-ctx-accent-ring: color-mix(in srgb, var(--hm-accent, #d9730d) 45%, transparent);
-        --pm-ctx-accent-ink: #ffffff;
-        --pm-ctx-danger: var(--dsw-alias-state-error-primary, #ec1313);
-        --pm-ctx-danger-soft: rgba(236, 19, 19, .10);
-        --pm-ctx-danger-ink: #ffffff;
-        --pm-ctx-radius: var(--hm-radius, var(--dsw-radius-lg, 10px));
-        --pm-ctx-line: var(--dsw-alias-border-l1, rgba(0, 0, 0, .08));
-        --pm-ctx-ink: var(--dsw-alias-label-primary, #1b1b1c);
-        --pm-ctx-dim: var(--dsw-alias-label-secondary, #61666b);
-        --pm-ctx-surface: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-2, #ffffff));
-        --pm-ctx-panel: var(--dsw-alias-bg-layer-1, #ffffff);
-        --pm-ctx-field: var(--dsw-alias-bg-layer-2, #f9fafb);
-        z-index: 1300;
-        font: inherit;
-      }
-      body[data-ds-dark-theme] .pm-ctx,
-      body[data-ds-dark-theme] .pm-ctx-overlay {
-        --pm-ctx-accent: var(--hm-accent, #ff9f43);
-        --pm-ctx-accent-strong: color-mix(in srgb, var(--hm-accent, #ff9f43) 78%, #fff);
-        --pm-ctx-accent-soft: color-mix(in srgb, var(--hm-accent, #ff9f43) 18%, transparent);
-        --pm-ctx-accent-ring: color-mix(in srgb, var(--hm-accent, #ff9f43) 50%, transparent);
-        --pm-ctx-accent-ink: #241503;
-        --pm-ctx-danger: var(--dsw-alias-state-error-primary, #f25a5a);
-        --pm-ctx-danger-soft: rgba(242, 90, 90, .16);
-      }
-      .pm-ctx {
-        position: fixed;
-        box-sizing: border-box;
-        min-width: 178px;
-        padding: 5px;
-        border: 1px solid var(--pm-ctx-line);
-        border-radius: var(--pm-ctx-radius);
-        background: var(--pm-ctx-surface);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, .32), 0 2px 6px rgba(0, 0, 0, .14);
-        color: var(--pm-ctx-ink);
-        font-size: 12.5px;
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
-      }
-      .pm-ctx:focus { outline: none; }
-      .pm-ctx-item {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        width: 100%;
-        box-sizing: border-box;
-        padding: 7px 10px;
-        border: 0;
-        border-radius: calc(var(--pm-ctx-radius) - 3px);
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        text-align: left;
-        cursor: pointer;
-      }
-      .pm-ctx-item:hover,
-      .pm-ctx-item:focus-visible {
-        background: var(--pm-ctx-accent-soft);
-        color: var(--pm-ctx-accent-strong);
-        outline: none;
-      }
-      .pm-ctx-item.danger { color: var(--pm-ctx-danger); }
-      .pm-ctx-item.danger:hover,
-      .pm-ctx-item.danger:focus-visible {
-        background: var(--pm-ctx-danger-soft);
-        color: var(--pm-ctx-danger);
-      }
-      .pm-ctx-icon { display: inline-flex; width: 15px; height: 15px; flex: none; }
-      .pm-ctx-icon svg { display: block; width: 15px; height: 15px; }
-      .pm-ctx-overlay {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: rgba(0, 0, 0, .42);
-        z-index: 1301;
-      }
-      .pm-ctx-dialog {
-        box-sizing: border-box;
-        width: min(420px, 100%);
-        padding: 18px 18px 14px;
-        border: 1px solid var(--pm-ctx-line);
-        border-radius: calc(var(--pm-ctx-radius) + 2px);
-        background: var(--pm-ctx-panel);
-        color: var(--pm-ctx-ink);
-        box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
-        font-size: 13px;
-      }
-      .pm-ctx-dialog h2 {
-        margin: 0 0 8px;
-        font-size: 14.5px;
-        font-weight: 650;
-        letter-spacing: .01em;
-      }
-      .pm-ctx-dialog-body {
-        margin: 0 0 12px;
-        color: var(--pm-ctx-dim);
-        font-size: 12.5px;
-        line-height: 1.6;
-      }
-      .pm-ctx-label-row {
-        display: block;
-        margin: 0 0 6px;
-        color: var(--pm-ctx-dim);
-        font-size: 11.5px;
-      }
-      .pm-ctx-input {
-        box-sizing: border-box;
-        width: 100%;
-        padding: 8px 10px;
-        border: 1px solid var(--pm-ctx-line);
-        border-radius: 8px;
-        background: var(--pm-ctx-field);
-        color: var(--pm-ctx-ink);
-        font: inherit;
-        font-size: 13px;
-        outline: none;
-      }
-      .pm-ctx-input:focus {
-        border-color: var(--pm-ctx-accent);
-        box-shadow: 0 0 0 2px var(--pm-ctx-accent-ring);
-      }
-      .pm-ctx-input:disabled { opacity: .7; }
-      .pm-ctx-error {
-        min-height: 18px;
-        margin-top: 6px;
-        color: var(--pm-ctx-danger);
-        font-size: 11.5px;
-        line-height: 1.5;
-      }
-      .pm-ctx-foot {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-        margin-top: 12px;
-      }
-      .pm-ctx-btn {
-        padding: 6px 14px;
-        border: 1px solid var(--pm-ctx-line);
-        border-radius: 8px;
-        background: var(--pm-ctx-field);
-        color: var(--pm-ctx-ink);
-        font: inherit;
-        font-size: 12.5px;
-        cursor: pointer;
-      }
-      .pm-ctx-btn:hover:not(:disabled) { border-color: var(--pm-ctx-accent); color: var(--pm-ctx-accent-strong); }
-      .pm-ctx-btn:focus-visible { outline: 2px solid var(--pm-ctx-accent-ring); outline-offset: 1px; }
-      .pm-ctx-btn:disabled { opacity: .6; cursor: default; }
-      .pm-ctx-btn.primary {
-        border-color: transparent;
-        background: var(--pm-ctx-accent);
-        color: var(--pm-ctx-accent-ink);
-      }
-      .pm-ctx-btn.primary:hover:not(:disabled) { border-color: transparent; color: var(--pm-ctx-accent-ink); }
-      .pm-ctx-btn.danger {
-        border-color: transparent;
-        background: var(--pm-ctx-danger);
-        color: var(--pm-ctx-danger-ink);
-      }
-      .pm-ctx-btn.danger:hover:not(:disabled) { border-color: transparent; color: var(--pm-ctx-danger-ink); }
-      .pm-ctx-toast {
-        position: fixed;
-        left: 50%;
-        bottom: 32px;
-        z-index: 2147483000;
-        transform: translateX(-50%);
-        max-width: min(360px, 90vw);
-        padding: 8px 14px;
-        border: 1px solid var(--pm-ctx-line);
-        border-radius: 999px;
-        background: var(--pm-ctx-surface);
-        color: var(--pm-ctx-ink);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
-        font-size: 12.5px;
-        line-height: 1.5;
-        pointer-events: none;
-      }
-    `
-
-    const WS_CTX_ICON = {
-      open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
-      rename: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
-      delete: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
-    }
-
-    function workspaceKeyId(value) {
-      const key = String(value == null ? '' : value)
-      if (!key.startsWith('workspace:')) return null
-      const id = key.slice('workspace:'.length)
-      return id || null
-    }
-
     /* Fragile DSH DOM couplings live here. Update docs/HOST_CONTRACT.md with any change. */
     const HOST_CONTRACT = {
-      workspaceRow: '[data-row-key^="workspace:"]',
-      workspaceTitle: '[class*="projectText"] [class*="title"]',
       chatFlow: '[data-slot="conversation.chat.flow"]',
       flowRow: '[data-chat-flow-key][data-chat-flow-kind]',
       rowThinking: '[data-variant="think"]',
@@ -1841,98 +1600,6 @@ window.__ModuleLoader__.load({
         return Array.isArray(disabled) && disabled.includes(id)
       } catch {
         return false
-      }
-    }
-
-    function workspaceRowId(target) {
-      if (!target || typeof target.closest !== 'function') return null
-      const row = target.closest(HOST_CONTRACT.workspaceRow)
-      if (!row || typeof row.getAttribute !== 'function') return null
-      return workspaceKeyId(row.getAttribute('data-row-key'))
-    }
-
-    function normalizeWorkspaceTitle(value) {
-      return String(value == null ? '' : value).replace(/\s+/g, ' ').trim()
-    }
-
-    function clampMenuPosition(x, y, width, height, viewportWidth, viewportHeight) {
-      const margin = 8
-      const maxLeft = Math.max(margin, viewportWidth - width - margin)
-      const maxTop = Math.max(margin, viewportHeight - height - margin)
-      return {
-        left: Math.min(Math.max(margin, x), maxLeft),
-        top: Math.min(Math.max(margin, y), maxTop),
-      }
-    }
-
-    function workspaceRows(workspaces) {
-      try {
-        const list = workspaces && workspaces.list
-        const snapshot = list && typeof list.getSnapshot === 'function' ? list.getSnapshot() : null
-        return snapshot && Array.isArray(snapshot.items) ? snapshot.items : []
-      } catch {
-        return []
-      }
-    }
-
-    function workspaceTitleOf(workspaces, id) {
-      const found = workspaceRows(workspaces).find(item => item && (item.workspaceId === id || item.id === id))
-      return found && typeof found.title === 'string' ? found.title : ''
-    }
-
-    function workspaceErrorText(error, t, fallbackKey) {
-      const text = String(error && error.message ? error.message : error || '')
-      if (/name-conflict|already in use|已被其他工作区/i.test(text)) return t('ctx.error.conflict')
-      if (/gateway\/bad-request|non-blank/i.test(text)) return t('ctx.error.blank')
-      return t(fallbackKey)
-    }
-
-    /* 工作区菜单在独立分块里加载；未就绪时挂空 disposer，就绪后再决定是否安装。 */
-    let WorkspaceMenu = null
-    let workspaceMenuChunk = Promise.resolve(null)
-    try {
-      if (typeof require.async === 'function') workspaceMenuChunk = require.async('./client.workspace.js')
-    } catch (error) {
-      console.warn('heipm: workspace chunk unavailable', error)
-    }
-    const workspaceMenuReady = workspaceMenuChunk
-      .then(mod => {
-        if (!mod) return null
-        WorkspaceMenu = mod.createWorkspaceMenu({ api, HOST_CONTRACT, WS_CTX_ICON, WS_CTX_CSS, workspaceTitleOf, workspaceErrorText, normalizeWorkspaceTitle, clampMenuPosition, workspaceKeyId })
-        return WorkspaceMenu
-      })
-      .catch(error => { console.warn('heipm: workspace chunk failed', error); return null })
-
-    function installWorkspaceContextMenu(workspaces, t) {
-      if (WorkspaceMenu) return WorkspaceMenu.installWorkspaceContextMenu(workspaces, t)
-      let dispose = () => {}
-      let disposed = false
-      workspaceMenuReady.then(impl => {
-        if (disposed || !impl) return
-        dispose = impl.installWorkspaceContextMenu(workspaces, t)
-      })
-      return () => { disposed = true; try { dispose() } catch {} }
-    }
-
-    const UI_FEATURES = [
-      {
-        id: 'workspace-menu',
-        mount: (workspaces, t) => installWorkspaceContextMenu(workspaces, t),
-      },
-    ]
-
-    /* One failing feature must not take the rest of the client down. */
-    function installClientFeatures(ctx, workspaces, t) {
-      for (const feature of UI_FEATURES) {
-        if (uiFeatureDisabled(feature.id)) {
-          console.info(`[dsh-heipm] UI feature "${feature.id}" disabled by ${UI_DISABLED_KEY}`)
-          continue
-        }
-        try {
-          ctx.effect(() => feature.mount(workspaces, t), `dsh-heipm: ui:${feature.id}`)
-        } catch (error) {
-          console.error(`[dsh-heipm] UI feature "${feature.id}" skipped`, error)
-        }
       }
     }
 
@@ -2382,12 +2049,6 @@ window.__ModuleLoader__.load({
 
       const [, setLocaleTick] = useState(0)
       useEffect(() => locale.subscribe(() => setLocaleTick(tick => tick + 1)), [locale])
-
-      useEffect(() => {
-        const onChanged = () => setReloadKey(key => key + 1)
-        window.addEventListener('dsh-heipm:workspaces-changed', onChanged)
-        return () => window.removeEventListener('dsh-heipm:workspaces-changed', onChanged)
-      }, [])
 
       useEffect(() => {
         const controller = new AbortController()
@@ -3123,10 +2784,8 @@ window.__ModuleLoader__.load({
       disposers.push(locale.register(NS, 'en', EN))
       disposers.push(locale.register(NS, 'zh', ZH))
       const t = locale.bind(NS)
-      const workspaces = typeof ctx.get === 'function' ? ctx.get('workspaces') : null
       ensureProcedures({ locale, registerLocale: dispose => disposers.push(dispose) })
       ensureQuest({ locale, registerLocale: dispose => disposers.push(dispose) })
-      installClientFeatures(ctx, workspaces, t)
       if (ctx.uiConversation && ctx.uiConversation.events && typeof ctx.uiConversation.events.register === 'function') {
         ctx.effect(() => ctx.uiConversation.events.register(TIDY_INVITE_DEFINITION), 'dsh-heipm: tidy invite definition')
       }
@@ -3171,11 +2830,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'workspaces', 'uiConversation'],
+      inject: ['slots', 'locale', 'uiConversation'],
       apply,
       __test: {
-        installWorkspaceContextMenu,
-        workspaceMenuReady,
         HOST_CONTRACT,
         uiFeatureDisabled,
         get classifyFlowRow() { return ProcessShelf && ProcessShelf.classifyFlowRow },
@@ -3186,12 +2843,6 @@ window.__ModuleLoader__.load({
         createProcessShelf,
         get PROCESS_SHELF_CSS() { return ProcessShelf && ProcessShelf.PROCESS_SHELF_CSS },
         processShelfReady,
-        workspaceKeyId,
-        workspaceRowId,
-        normalizeWorkspaceTitle,
-        clampMenuPosition,
-        workspaceTitleOf,
-        workspaceErrorText,
         normalizeTheme,
         themeCssText,
         THEME_DEFAULTS,

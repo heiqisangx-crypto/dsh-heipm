@@ -38,7 +38,6 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 | 约束 | 查看和编辑每个项目根目录的 `AGENTS.md`，以及 DSH 全局与共享全局的 `AGENTS.md`。带行号编辑、`Ctrl+S` 保存、还原与确认删除；保存携带版本号，过期冲突返回 409，单文件上限 512 KB。 |
 | 技能 | 只读扫描 `.dsh/skills`、`skills/`、`.agents/skills`，展示名称、front-matter 描述与来源路径。 |
 | 自动刷新 | 面板在前台时约每 3 秒校验指纹；点某个分区只刷新对应模块，切换项目则整体刷新该项目。约束、技能、经验库或任务库被外部改动后自动更新；正在编辑的约束只显示「重载」提示，不覆盖你的草稿。 |
-| 工作区右键菜单 | 在 DSH 侧边栏的工作区行上右键，可「打开项目根目录 / 重命名 / 删除工作区」。重命名只改显示名，删除只取消 DSH 登记，不删除目录、文件或会话。 |
 
 ### 任务清单
 
@@ -104,7 +103,7 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 | 过程收纳 | 把思考、工具调用、系统上下文注入收进图标条；点图标在**原位下方**直接查看该步骤原文，默认展开且不重复标题，保留原生控件。原文框固定约 20 行、超出后在框内滚动；支持前进、后退、跟随当前步骤，任务结束自动收起，点图标可重看。只有实际观察到从执行中停止的步骤才显示耗时，可选显示工具名与整轮用量，并尊重系统的减少动态效果设置。 |
 | 样式设置 | 设置弹窗里的 **heipm 样式**：强调色、面板底、卡片底、正文、次要文字、边框色与圆角（0–24 px，默认 10）。留空跟随宿主主题，颜色只接受 `#rrggbb`；改完即时生效并预览，约 400 ms 后写入 `~/.dsh/dsh-heipm/theme.json`，所有窗口共享。设置页自身只用宿主令牌，不受自定义配色影响。 |
 | 中文思考 | 可选子插件 `dsh-heipm-thinking`，默认关闭、无配置项。开启后通过系统提示词、必需运行时上下文，以及宿主支持时每轮开局的用户提醒，请求模型用简体中文思考；回复语言仍跟随用户，实际效果取决于模型。 |
-| UI 一键降级 | 个别特性异常时，可按[兼容性](#兼容性)里的方法只关闭 `workspace-menu` 或 `process-shelf`，刷新页面即回到宿主原生行为。 |
+| UI 一键降级 | 个别特性异常时，可按[兼容性](#兼容性)里的方法只关闭 `process-shelf`，刷新页面即回到宿主原生行为。 |
 
 ## 界面预览
 
@@ -117,10 +116,6 @@ dsh-heipm 是运行在 DeepSeek Harness（DSH）里的项目管理插件。会�
 **经验流程：全局知识卡按分类折叠，可搜索、导入旧卡、审阅草稿或新建**
 
 ![经验流程](docs/assets/procedures.png)
-
-**工作区右键菜单：打开项目根目录、重命名、删除工作区登记**
-
-<p align="center"><img src="docs/assets/workspace-menu.png" width="369" alt="工作区右键菜单"></p>
 
 ## 安装
 
@@ -170,7 +165,7 @@ dsh plugin --profile desktop add github:heiqisangx-crypto/dsh-heipm#1.1.0-rc1
 
 | 子插件 id | 默认 | 提供的功能 |
 | --- | --- | --- |
-| `dsh-heipm` | 开 | 项目管理主面板：约束、技能、经验流程与任务清单入口、工作区右键菜单、样式设置与刷新 |
+| `dsh-heipm` | 开 | 项目管理主面板：约束、技能、经验流程与任务清单入口、样式设置与刷新 |
 | `dsh-heipm-procedures` | 关 | 经验流程：全局知识卡、反馈中心、提示词注入、技能与 `/proc-*` 命令 |
 | `dsh-heipm-quest-list` | 开 | 任务清单提示词、`quest-list` 技能与 `quest_read` / `quest_write` 工具；关闭后面板隐藏任务分区并保留磁盘数据 |
 | `dsh-heipm-ui-beautify` | 关 | 界面美化：表格外观与会话过程收纳 |
@@ -214,7 +209,6 @@ node scripts/migrate-quest.mjs "/path/to/project"
 - 约束与文件读写限定在候选文件与已注册项目的白名单路径内；单文件编辑上限 512 KB，保存携带版本号，冲突返回 409。
 - 主题只写全局 `~/.dsh/dsh-heipm/theme.json`，不接受非法颜色，圆角限制在 0–24 px。
 - 验收证据图片只从项目根内读取 `png / jpg / jpeg / gif / webp`，单张上限 16 MB，拒绝 SVG 与越界路径。
-- 「重命名」只改显示名；「删除工作区」只移除 DSH 登记，不删除目录、文件或会话记录。
 
 ## 开发
 
@@ -225,7 +219,7 @@ npm test                  # 全量测试：16 个脚本
 npm run test:procedures   # 经验流程专项
 ```
 
-测试覆盖任务存储、迁移、状态派生、批量与嵌套写入、Agent 工具、宿主路由、面板渲染、经验流程知识卡与反馈中心、界面美化、过程收纳、样式设置、工作区菜单及降级契约。发布到 npm 时，`prepublishOnly` 会自动运行 `npm test`。
+测试覆盖任务存储、迁移、状态派生、批量与嵌套写入、Agent 工具、宿主路由、面板渲染、经验流程知识卡与反馈中心、界面美化、过程收纳、样式设置及降级契约。发布到 npm 时，`prepublishOnly` 会自动运行 `npm test`。
 
 ```text
 index.js                  Host 入口：面板 API、子插件开关、自动刷新与插件挂载
@@ -233,7 +227,6 @@ client.js                 浏览器主入口：项目管理面板与共享样式
 client.procedures.js      经验流程客户端：知识卡、编辑器与反馈中心
 client.quest.js           任务清单客户端：任务树、证据、跟踪与布局
 client.settings.js        heipm 样式设置页
-client.workspace.js       侧边栏工作区右键菜单
 client.process.js         过程收纳：图标条、原位原文与动画
 procedures/               经验流程 Host 子插件：SQLite 卡库、反馈、提示词、工具、命令
 procedures/README.md      经验流程功能与数据口径
@@ -254,7 +247,7 @@ test/                     零依赖测试
 ## 兼容性
 
 - DSH `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`，Cordis `~4.1.0 || ~4.2.0 || ~4.3.0`，Node `^22.19 || >=24`；自行安装 Node 时还要满足宿主要求。
-- 客户端界面依赖宿主提供的 `slots`、`locale`、`workspaces` 服务；样式设置页依赖 `settings.section` 槽位；工作区右键菜单依赖侧边栏工作区行的 `data-row-key`。过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
+- 客户端界面依赖宿主提供的 `slots`、`locale` 服务；样式设置页依赖 `settings.section` 槽位。过程收纳依赖会话流语义属性（`data-chat-flow-kind`、`data-chat-group-part`、`data-variant="think"`、`data-tool`、`data-disclosure-row`），不依赖 CSS Module 哈希类名。
 - 宿主契约缺失时失败关闭。所有脆弱依赖集中在 `client.js` 的 `HOST_CONTRACT` 与 [docs/HOST_CONTRACT.md](docs/HOST_CONTRACT.md)，升级 DSH 后按文档逐项核对。
 - 个别 UI 特性异常时可一键降级，刷新后回到宿主原生行为：
 
@@ -262,7 +255,7 @@ test/                     零依赖测试
   localStorage.setItem('dsh-heipm:ui:disabled:v1', JSON.stringify(['process-shelf']))
   ```
 
-  可用 id：`workspace-menu`、`process-shelf`。它们只关闭对应界面增强，不替代子插件开关。
+  `process-shelf` 只关闭过程收纳，不替代子插件开关。
 
 ## 来源与致谢
 
