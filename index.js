@@ -1,4 +1,5 @@
 import os from 'node:os'
+import { registryWorkspaces } from './procedures/paths.js'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 
@@ -603,16 +604,6 @@ function relativeDisplay(root, value) {
   return relative.replaceAll('\\', '/')
 }
 
-function registryWorkspaces(ctx) {
-  const registry = ctx.get('workspaceRegistry')
-  if (!registry || typeof registry.list !== 'function') return []
-  try {
-    const workspaces = registry.list()
-    return Array.isArray(workspaces) ? workspaces : []
-  } catch {
-    return []
-  }
-}
 
 /**
  * 任务工具不带 projectPath 时的项目：取本会话的工作目录，再定位包含它的已注册工作区。

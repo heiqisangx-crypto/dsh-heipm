@@ -1,5 +1,6 @@
 import path from 'node:path'
 import os from 'node:os'
+import { registryWorkspaces } from './paths.js'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -52,9 +53,7 @@ const STATS_TIMEOUT_MS = 120_000
 function projectOf(ctx, invocation) {
   const sessionId = invocation && invocation.agent ? String(invocation.agent.id) : ''
   try {
-    const registry = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
-    if (!registry || typeof registry.list !== 'function') return null
-    const workspaces = registry.list() || []
+    const workspaces = registryWorkspaces(ctx)
     const match = workspaces.find(workspace => sessionId
       && Array.from(workspace.sessionIds || [], String).includes(sessionId))
     return match && typeof match.path === 'string' ? match.path : null
@@ -268,15 +267,7 @@ export function recordReport(dir, event) {
 /** 项目目录：显式参数优先，其次本会话所在工作区，最后退回 cwd。 */
 export function reportDir(ctx, exec, explicit) {
   if (typeof explicit === 'string' && explicit.trim()) return path.resolve(explicit.trim())
-  const agent = exec && exec.agent
-  try {
-    const registry = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
-    if (registry && typeof registry.list === 'function' && agent && agent.id) {
-      const hit = (registry.list() || []).find(space => Array.from(space.sessionIds || [], String).includes(String(agent.id)))
-      if (hit && typeof hit.path === 'string') return hit.path
-    }
-  } catch {}
-  return process.cwd()
+  return projectOf(ctx, exec) || process.cwd()
 }
 
 // Capture where this ticket came from so another agent can reopen the exact session step.

@@ -57,6 +57,27 @@ function check(name, condition, detail = '') {
 }
 
 try {
+  const { reportDir } = await import('../procedures/tools.js')
+  const modern = {
+    get: name => name === 'workingDirectory' ? { ensure: async () => workspace }
+      : name === 'workspaceRegistry' ? {
+          list: () => [
+            { defaultEnvironmentId: 'missing' },
+            { id: 'w1', title: 'Modern', defaultEnvironmentId: 'env1', sessionIds: ['s1'] },
+          ],
+          environments: { mainDirectory(id) {
+            if (id !== 'env1') throw new Error('unknown environment')
+            return workspace
+          } },
+        } : ctx.get(name),
+  }
+  const listed = await __test.collect(modern, 's1')
+  check('default environment resolves project metadata despite a broken neighbor',
+    listed.projects.length === 1 && listed.projects[0].title === 'Modern' && listed.projects[0].path === workspace)
+  const exec = { agent: { id: 's1' } }
+  check('quest and procedure tools agree on the environment directory',
+    await __test.sessionProject(modern, exec) === workspace && reportDir(modern, exec) === workspace)
+
   const before = await __test.collect(ctx, null)
   const scope = before.projects[0]
   check('procedures start disabled', before.proceduresEnabled === false)
